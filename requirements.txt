@@ -1,0 +1,9 @@
+# Data pipeline
+numpy
+pandas
+pillow
+
+# Model training / live assistant (install when you get there):
+#   py -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128   (NVIDIA GPU)
+#   py -m pip install torch torchvision                                                       (CPU only)
+#   py -m pip install pyttsx3 sounddevice

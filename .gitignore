@@ -1,0 +1,10 @@
+*.z64
+*.n64
+*.v64
+tools/
+.venv/
+data/processed/
+data/dataset/
+data/replayed/
+data/lua_errors.txt
+__pycache__/

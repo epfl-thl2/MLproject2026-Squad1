@@ -17,13 +17,15 @@ local CHAR     = tonumber(env("MK_CHAR", "0"))
 local SEED     = tonumber(env("MK_SEED", "1"))
 local RACES    = tonumber(env("MK_RACES", "4"))
 local EVERY    = tonumber(env("MK_FRAME_EVERY", "2"))
-local MAXF     = tonumber(env("MK_MAX_FRAMES", "150000"))
+local MAXF     = tonumber(env("MK_MAX_FRAMES", "240000"))
 local RUN      = env("MK_RUN_ID", "bot" .. SEED)
 local OUT_ROOT = env("MK_OUT_ROOT", dir .. "../data/processed")
 local RUNS_ROOT = env("MK_RUNS_ROOT", dir .. "../data/runs")
 local DEBUG    = env("MK_DEBUG", "0") == "1"
+local DRIVER   = env("MK_DRIVER", "bot")
 
 local COURSES = mk.COURSES
+local CRASH, AIRBORNE = 0x0D000000, 0x8
 
 math.randomseed(SEED)
 local function rnd(a, b) return a + (b - a) * math.random() end
@@ -152,9 +154,9 @@ local function start_log(course)
   race_course = course
   local track = COURSES[course] or ("course" .. course)
   race_dirname = string.format("%s__%s_r%d", track, RUN, race_idx)
-  local meta = string.format('{"track": "%s", "course_id": %d, "source": "bot", "run": "%s", ' ..
+  local meta = string.format('{"track": "%s", "course_id": %d, "source": "bot", "driver": "%s", "run": "%s", ' ..
     '"race": %d, "cup": %d, "cc": %d, "char": %d, "seed": %d, "frame_every": %d, "fps": 60, ' ..
-    '"replay_log": "data/runs/%s"}', track, course, RUN, race_idx, CUP, CC, CHAR, SEED, EVERY, RUN)
+    '"replay_log": "data/runs/%s"}', track, course, DRIVER, RUN, race_idx, CUP, CC, CHAR, SEED, EVERY, RUN)
   log = rec.open(OUT_ROOT .. "/" .. race_dirname, meta, mk, EVERY)
 end
 
@@ -180,11 +182,11 @@ local hx, hz = 1, 0
 local noise = 0
 local reverse_left, moved, lost, grace, unsticks = 0, false, 0, 0, 0
 local hist_x, hist_z = {}, {}
-local RACE_MAX = 60 * 60 * 6   -- 6 min
+local RACE_MAX = 60 * 60 * 10   -- 10 min
 local racing = false
 local finished_races = 0
 local last_course, retries = nil, 0
-local MAX_RETRIES = tonumber(env("MK_MAX_RETRIES", "2"))
+local MAX_RETRIES = tonumber(env("MK_MAX_RETRIES", DRIVER == "ai" and "3" or "1"))
 local post_race = 0
 local last_sig = nil
 
@@ -203,15 +205,19 @@ for f = 0, MAXF do
     local now_racing = (p.type & 0xC000) == 0xC000 and COURSES[course] ~= nil and p.lap < 3
     if now_racing and not racing then
       reset_trails(); start_log(course)
-      hx, hz, reverse_left, moved, lost, grace = 1, 0, 0, false, 0, 0
+      hx, hz, reverse_left, moved, lost, grace = 1, 0, 0, false, 0, 240
       hist_x, hist_z = {}, {}
     elseif racing and not now_racing then
       stop_log(); post_race = 0
       -- 5th-8th place gives "Retry", which replays the same track
-      if course == last_course then retries = retries + 1
-      else retries = 0; finished_races = finished_races + 1 end
+      local place = 1
+      for i = 1, mk.NUM_PLAYERS - 1 do
+        if players[i].lap >= 3 then place = place + 1 end
+      end
+      if course ~= last_course then retries = 0; finished_races = finished_races + 1 end
+      if place > 4 then retries = retries + 1 end
       last_course = course
-      if finished_races >= RACES or retries >= MAX_RETRIES then break end
+      if finished_races >= RACES or retries > MAX_RETRIES then break end
     end
     racing = now_racing
 
@@ -245,11 +251,12 @@ for f = 0, MAXF do
       local slot = race_frame % 90
       local ox, oz = hist_x[slot], hist_z[slot]
       hist_x[slot], hist_z[slot] = p.x, p.z
+      if (p.effects & (CRASH | AIRBORNE)) ~= 0 then grace = 150 end
       if grace > 0 then grace = grace - 1 end
       if moved and ox and grace == 0 and reverse_left == 0 then
         local dx, dz = p.x - ox, p.z - oz
         if dx * dx + dz * dz < 40 * 40 then
-          reverse_left = math.floor(rnd(40, 70)); grace = 150; unsticks = unsticks + 1
+          reverse_left = math.floor(rnd(40, 70)); grace = reverse_left + 150; unsticks = unsticks + 1
         end
       end
       if reverse_left > 0 then
@@ -261,6 +268,7 @@ for f = 0, MAXF do
         break
       end
       if race_frame % STYLE.item_gap == STYLE.item_gap - 1 then pad["Z"] = true end
+      if DRIVER == "ai" then pad, stick = { AI = true }, 0 end
       stick = math.max(-127, math.min(127, math.floor(stick + 0.5)))
       write_row(course, { A = pad["A"], B = pad["B"], R = pad["R"], Z = pad["Z"],
                           ["X Axis"] = stick, ["Y Axis"] = 0 }, players)
@@ -271,6 +279,7 @@ for f = 0, MAXF do
     end
   end
 
+  if pad["AI"] then mk.ai_drive() end
   local jp = {}
   for b, v in pairs(pad) do jp["P1 " .. b] = v end
   joypad.set(jp)
@@ -295,10 +304,10 @@ inlog:close()
 races_csv:close()
 local okv, ver = pcall(client.getversion)
 local rj = io.open(RUN_DIR .. "/run.json", "w")
-rj:write(string.format('{"run": "%s", "cup": %d, "cc": %d, "char": %d, "seed": %d, "races": %d, ' ..
+rj:write(string.format('{"run": "%s", "driver": "%s", "cup": %d, "cc": %d, "char": %d, "seed": %d, "races": %d, ' ..
   '"start_frame": %d, "end_frame": %d, "frame_every": %d, "bizhawk": "%s", "rom_sha1": "%s", ' ..
   '"style": {"gain": %.4f, "look_base": %.3f, "look_k": %.3f, "offset": %.3f, "noise": %.3f, "item_gap": %d}}\n',
-  RUN, CUP, CC, CHAR, SEED, race_idx, START_FRAME, emu.framecount(), EVERY,
+  RUN, DRIVER, CUP, CC, CHAR, SEED, race_idx, START_FRAME, emu.framecount(), EVERY,
   okv and tostring(ver) or "?", tostring(gameinfo.getromhash()),
   STYLE.gain, STYLE.look_base, STYLE.look_k, STYLE.offset, STYLE.noise, STYLE.item_gap))
 rj:close()

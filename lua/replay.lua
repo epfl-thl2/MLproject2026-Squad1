@@ -53,7 +53,8 @@ while emu.framecount() <= last_frame do
     local p = players[0]
     if not cur then
       local meta = string.format('{"track": "%s", "course_id": %d, "source": "bot-replay", ' ..
-        '"race": %d, "frame_every": %d, "fps": 60, "replay_of": "%s"}', r.track, r.course, r.race, EVERY, r.dir)
+        '"driver": "%s", "race": %d, "frame_every": %d, "fps": 60, "replay_of": "%s"}',
+        r.track, r.course, pad["AI"] and "ai" or "bot", r.race, EVERY, r.dir)
       cur = rec.open(OUT_ROOT .. "/" .. r.dir, meta, mk, EVERY)
     end
     if (p.type & 0xE000) == 0xC000 and p.lap < 3 then
@@ -67,6 +68,7 @@ while emu.framecount() <= last_frame do
     end
   end
 
+  if pad["AI"] then mk.ai_drive() end
   local jp = {}
   for b, v in pairs(pad) do jp["P1 " .. b] = v end
   joypad.set(jp)

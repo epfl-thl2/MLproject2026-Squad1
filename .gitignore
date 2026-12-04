@@ -6,5 +6,7 @@ tools/
 data/processed/
 data/dataset/
 data/replayed/
+data/models/
+data/live/
 data/lua_errors.txt
 __pycache__/

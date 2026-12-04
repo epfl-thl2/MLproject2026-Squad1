@@ -222,6 +222,7 @@ def main():
     print("\n" + tab.to_string())
     if line_mode:
         print("\n" + pd.crosstab(out["track"], out["quality"]).to_string())
+    print("\n" + out.groupby("driver").agg(races=("race", "nunique"), images=("image", "size")).to_string())
 
 
 if __name__ == "__main__":

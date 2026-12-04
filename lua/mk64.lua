@@ -44,6 +44,10 @@ function M.read_player(i)
   }
 end
 
+function M.ai_drive()
+  mainmemory.write_u16_be(M.PLAYER_BASE, rd16(M.PLAYER_BASE) | 0x1000)
+end
+
 -- NaN/inf (garbage in menus) become empty cells
 function M.fmt(v)
   if type(v) == "boolean" then return v and "1" or "0" end

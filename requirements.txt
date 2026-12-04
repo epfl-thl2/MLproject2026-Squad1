@@ -2,6 +2,7 @@
 numpy
 pandas
 pillow
+matplotlib
 
 # Model training / live assistant (install when you get there):
 #   py -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128   (NVIDIA GPU)

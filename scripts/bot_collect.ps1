@@ -1,6 +1,7 @@
 # Runs the bot over GP cups and saves the races to data\processed.
 #   .\scripts\bot_collect.ps1 -Runs 5
-#   .\scripts\bot_collect.ps1 -Cups 0 -Races 1    (quick test)
+#   .\scripts\bot_collect.ps1 -Runs 10 -Workers 4    (4 emulators at once)
+#   .\scripts\bot_collect.ps1 -Cups 0 -Races 1       (quick test)
 param(
     [int[]]$Cups = @(0, 1, 2, 3),
     [int]$Runs = 1,
@@ -13,58 +14,101 @@ param(
     [string]$Rom = "",
     [double]$MinFreeGB = 3,
     [string]$RunsRoot = "",
-    [int]$TimeoutMin = 45,
+    [int]$TimeoutMin = 90,
+    [ValidateSet("bot", "ai", "mix")]
+    [string]$Driver = "bot",
+    [int]$Workers = 1,
+    [int]$Slot = -1,        # set internally for each worker
     [switch]$DebugLog
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
+
+if ($Workers -gt 1 -and $Slot -lt 0) {
+    # each worker gets its own copy of BizHawk, so save files and config don't clash
+    $jobs = foreach ($k in 0..($Workers - 1)) {
+        $dir = Join-Path $root "tools\BizHawk_w$k"
+        if (-not (Test-Path $dir)) {
+            robocopy (Join-Path $root "tools\BizHawk") $dir /E /NFL /NDL /NJH /NJS /NP | Out-Null
+        }
+        $p = @{} + $PSBoundParameters
+        $p.Slot = $k
+        $p.DebugLog = [bool]$DebugLog
+        foreach ($key in "Out", "Rom", "RunsRoot") {
+            if ($p[$key]) { $p[$key] = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($p[$key]) }
+        }
+        Start-Job -ScriptBlock { param($script, $p) & $script @p } -ArgumentList $PSCommandPath, $p
+    }
+    try {
+        while ($jobs | Where-Object { $_.State -eq "Running" }) {
+            $jobs | Receive-Job
+            Start-Sleep -Seconds 5
+        }
+        $jobs | Receive-Job
+    } finally {
+        $jobs | Stop-Job
+        $jobs | Remove-Job -Force
+    }
+    exit 0
+}
+
 $py = Join-Path $root ".venv\Scripts\python.exe"
 if (-not $Out) { $Out = Join-Path $root "data\processed" }
 New-Item -ItemType Directory -Force $Out | Out-Null
 $emu = Join-Path $root "tools\BizHawk\EmuHawk.exe"
+$tag = ""
+if ($Slot -ge 0) {
+    $emu = Join-Path $root "tools\BizHawk_w$Slot\EmuHawk.exe"
+    $tag = "[w$Slot] "
+    $null = Get-Random -SetSeed ([Environment]::TickCount + 7919 * $Slot + $PID)
+}
 $lua = Join-Path $root "lua\safe.lua"
 if (-not $Rom) { $Rom = (Get-ChildItem $root -Filter *.z64 | Select-Object -First 1).FullName }
 if (-not (Test-Path $Rom)) { throw "ROM not found. Pass -Rom <path to .z64>." }
 $cupNames = "mushroom", "flower", "star", "special"
 
+$job = -1
 for ($r = 1; $r -le $Runs; $r++) {
     foreach ($cup in $Cups) {
+        $job++
+        if ($Slot -ge 0 -and ($job % $Workers) -ne $Slot) { continue }
         $s  = if ($Seed -ge 0) { $Seed + $r - 1 } else { Get-Random -Maximum 1000000 }
-        $cc = if ($CC -ge 0) { $CC } else { Get-Random -Maximum 3 }
+        $engine = if ($CC -ge 0) { $CC } else { Get-Random -Maximum 3 }
         $ch = if ($Char -ge 0) { $Char } else { Get-Random -Maximum 8 }
-        $run = "bot{0}_{1}_cc{2}_c{3}" -f $s, $cupNames[$cup], $cc, $ch
+        $who = if ($Driver -eq "mix") { Get-Random "bot", "ai" } else { $Driver }
+        $run = "{0}{1}_{2}_cc{3}_c{4}" -f $who, $s, $cupNames[$cup], $engine, $ch
 
-        $env:MK_CUP = "$cup"; $env:MK_CC = "$cc"; $env:MK_CHAR = "$ch"; $env:MK_SEED = "$s"
-        $env:MK_RACES = "$Races"; $env:MK_FRAME_EVERY = "$Every"; $env:MK_RUN_ID = $run
+        $env:MK_CUP = "$cup"; $env:MK_CC = "$engine"; $env:MK_CHAR = "$ch"; $env:MK_SEED = "$s"
+        $env:MK_DRIVER = $who; $env:MK_RACES = "$Races"; $env:MK_FRAME_EVERY = "$Every"; $env:MK_RUN_ID = $run
         $env:MK_OUT_ROOT = (Resolve-Path $Out).Path.Replace("\", "/")
         $env:MK_RUNS_ROOT = (Join-Path $root "data\runs").Replace("\", "/")
         if ($RunsRoot) { $env:MK_RUNS_ROOT = $RunsRoot.Replace("\", "/") }
         $env:MK_DEBUG = if ($DebugLog) { "1" } else { "0" }
 
-        Write-Host ("run {0}/{1}  {2} cup  {3}cc  char {4}  seed {5}" -f $r, $Runs, $cupNames[$cup], (50 * ($cc + 1)), $ch, $s)
+        Write-Host ("{0}run {1}/{2}  {3} cup  {4}cc  char {5}  seed {6}  driver {7}" -f $tag, $r, $Runs, $cupNames[$cup], (50 * ($engine + 1)), $ch, $s, $who)
         $env:MK_LUA_MAIN = "bot.lua"
         $env:MK_ERROR_LOG = (Join-Path $root "data\lua_errors.txt").Replace("\", "/")
         $sw = [Diagnostics.Stopwatch]::StartNew()
         $p = Start-Process -FilePath $emu -WorkingDirectory (Split-Path $emu) -PassThru -ArgumentList @(
             "`"$Rom`"", "--lua=`"$lua`"")
         if (-not $p.WaitForExit($TimeoutMin * 60 * 1000)) {
-            Write-Host "    TIMEOUT after $TimeoutMin min: closing the emulator and moving on"
+            Write-Host "$tag    TIMEOUT after $TimeoutMin min: closing the emulator and moving on"
             Stop-Process -Id $p.Id -Force
         }
         $made = @(Get-ChildItem $Out -Directory -Filter "*__$($run)_r*")
         foreach ($d in $made) {
             $n = 0; $csv = Join-Path $d.FullName "telemetry.csv"
             if (Test-Path $csv) { $n = (Get-Content $csv | Measure-Object -Line).Lines - 1 }
-            Write-Host ("    {0}: {1} frames" -f $d.Name, $n)
+            Write-Host ("{0}    {1}: {2} frames" -f $tag, $d.Name, $n)
         }
         if ($made.Count -gt 0) {
             & $py (Join-Path $root "python\compress_frames.py") @($made | ForEach-Object { $_.FullName })
         }
         $free = (Get-PSDrive (Split-Path (Resolve-Path $Out) -Qualifier).TrimEnd(':')).Free / 1GB
         if ($free -lt $MinFreeGB) {
-            Write-Host ("Stopping: only {0:n1} GB free on disk (limit {1} GB)." -f $free, $MinFreeGB)
+            Write-Host ("{0}Stopping: only {1:n1} GB free on disk (limit {2} GB)." -f $tag, $free, $MinFreeGB)
             exit 0
         }
-        Write-Host ("    done in {0:n0}s" -f $sw.Elapsed.TotalSeconds)
+        Write-Host ("{0}    done in {1:n0}s" -f $tag, $sw.Elapsed.TotalSeconds)
     }
 }

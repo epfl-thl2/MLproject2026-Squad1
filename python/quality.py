@@ -4,7 +4,8 @@ import pandas as pd
 
 FPS = 60
 CRASH = 0x0D000000
-ORDER = ["respawn", "crash", "reversing", "spin", "wall_hit", "stopped", "off_road", "off_line"]
+ORDER = ["respawn", "crash", "stuck", "reversing", "spin", "wall_hit", "stopped", "off_road", "off_line"]
+DROP = ["crash", "stuck"]
 
 
 def dilate(mask, before, after):
@@ -30,6 +31,24 @@ def diff2(a):
     return d
 
 
+def net_move(x, z, half):
+    # straight-line distance between the positions `half` rows before and after each frame
+    i = np.arange(len(x))
+    a, b = np.clip(i - half, 0, len(x) - 1), np.clip(i + half, 0, len(x) - 1)
+    return np.hypot(x[b] - x[a], z[b] - z[a])
+
+
+def window_mean(a, half):
+    c = np.r_[0, np.cumsum(np.nan_to_num(a))]
+    i = np.arange(len(a))
+    lo, hi = np.clip(i - half, 0, len(a)), np.clip(i + half + 1, 0, len(a))
+    return (c[hi] - c[lo]) / (hi - lo)
+
+
+def stuck(x, z, speed, half=5 * FPS):
+    return (net_move(x, z, half) < 300) & (window_mean(speed, half) < 1.5)
+
+
 def quality_flags(df, line_lat, lat_p95, roads):
     x = df["p0_x"].to_numpy(float)
     z = df["p0_z"].to_numpy(float)
@@ -52,6 +71,7 @@ def quality_flags(df, line_lat, lat_p95, roads):
     flags = {
         "respawn": dilate(np.hypot(diff2(x), diff2(z)) > 100, pad, pad),
         "crash": dilate((effects & CRASH) != 0, pad, pad),
+        "stuck": stuck(x, z, speed),
         "reversing": dilate(b, pad, pad),
         "spin": dilate(spin, pad, pad),
         "wall_hit": dilate(wall, pad, pad),

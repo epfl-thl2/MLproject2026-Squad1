@@ -1,0 +1,13 @@
+race,dir,track,course_id,start_frame,end_frame,rows
+1,toads_turnpike__ai555982_flower_cc1_c1_r1,toads_turnpike,10,2748,16861,14114
+2,toads_turnpike__ai555982_flower_cc1_c1_r2,toads_turnpike,10,18308,31253,12946
+3,toads_turnpike__ai555982_flower_cc1_c1_r3,toads_turnpike,10,32700,47398,14699
+4,frappe_snowland__ai555982_flower_cc1_c1_r4,frappe_snowland,5,49288,59920,10633
+5,frappe_snowland__ai555982_flower_cc1_c1_r5,frappe_snowland,5,61361,70978,9618
+6,frappe_snowland__ai555982_flower_cc1_c1_r6,frappe_snowland,5,72419,83238,10820
+7,frappe_snowland__ai555982_flower_cc1_c1_r7,frappe_snowland,5,84679,94514,9836
+8,choco_mountain__ai555982_flower_cc1_c1_r8,choco_mountain,1,96395,105240,8846
+9,choco_mountain__ai555982_flower_cc1_c1_r9,choco_mountain,1,106680,115571,8892
+10,choco_mountain__ai555982_flower_cc1_c1_r10,choco_mountain,1,117010,126001,8992
+11,choco_mountain__ai555982_flower_cc1_c1_r11,choco_mountain,1,127440,135663,8224
+12,mario_raceway__ai555982_flower_cc1_c1_r12,mario_raceway,0,137550,144795,7246

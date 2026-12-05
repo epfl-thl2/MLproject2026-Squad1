@@ -1,0 +1,9 @@
+race,dir,track,course_id,start_frame,end_frame,rows
+1,wario_stadium__ai976261_star_cc2_c4_r1,wario_stadium,14,2815,19991,17177
+2,sherbet_land__ai976261_star_cc2_c4_r2,sherbet_land,12,21834,30631,8798
+3,sherbet_land__ai976261_star_cc2_c4_r3,sherbet_land,12,32070,40714,8645
+4,sherbet_land__ai976261_star_cc2_c4_r4,sherbet_land,12,42153,51026,8874
+5,royal_raceway__ai976261_star_cc2_c4_r5,royal_raceway,7,52944,64537,11594
+6,royal_raceway__ai976261_star_cc2_c4_r6,royal_raceway,7,65981,77776,11796
+7,royal_raceway__ai976261_star_cc2_c4_r7,royal_raceway,7,79220,90265,11046
+8,bowsers_castle__ai976261_star_cc2_c4_r8,bowsers_castle,2,92157,100866,8710

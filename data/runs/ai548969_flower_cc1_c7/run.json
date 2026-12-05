@@ -1,0 +1,1 @@
+{"run": "ai548969_flower_cc1_c7", "driver": "ai", "cup": 1, "cc": 1, "char": 7, "seed": 548969, "races": 5, "start_frame": 1, "end_frame": 95275, "frame_every": 4, "bizhawk": "2.11.1", "rom_sha1": "579C48E211AE952530FFC8738709F078D5DD215E", "style": {"gain": 4.7341, "look_base": 25.001, "look_k": 12.306, "offset": 1.205, "noise": 13.706, "item_gap": 172}}

@@ -1,0 +1,1 @@
+{"run": "ai202118_star_cc0_c6", "driver": "ai", "cup": 2, "cc": 0, "char": 6, "seed": 202118, "races": 4, "start_frame": 1, "end_frame": 65487, "frame_every": 4, "bizhawk": "2.11.1", "rom_sha1": "579C48E211AE952530FFC8738709F078D5DD215E", "style": {"gain": 3.0022, "look_base": 41.716, "look_k": 8.810, "offset": -7.985, "noise": 22.123, "item_gap": 268}}

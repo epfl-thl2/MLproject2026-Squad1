@@ -20,7 +20,7 @@ from quality import quality_flags, road_surfaces
 LABEL_COLORS = {"HARD_LEFT": "#1f3fbf", "LEFT": "#5fa8ff", "STRAIGHT": "#999999",
                 "RIGHT": "#ffa040", "HARD_RIGHT": "#d62020"}
 QUALITY_COLORS = {"clean": "#c8dcf0", "off_line": "#9467bd", "off_road": "#8c564b", "stopped": "#bcbd22",
-                  "reversing": "#e377c2", "spin": "#ff7f0e", "wall_hit": "#d62728", "crash": "#17becf",
+                  "reversing": "#e377c2", "spin": "#ff7f0e", "wall_hit": "#d62728", "crash": "#17becf", "stuck": "#7f7f7f",
                   "respawn": "#000000"}
 
 

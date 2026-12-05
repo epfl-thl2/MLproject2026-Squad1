@@ -1,0 +1,5 @@
+race,dir,track,course_id,start_frame,end_frame,rows
+1,wario_stadium__ai202118_star_cc0_c6_r1,wario_stadium,14,2877,24784,21908
+2,sherbet_land__ai202118_star_cc0_c6_r2,sherbet_land,12,26628,37466,10839
+3,royal_raceway__ai202118_star_cc0_c6_r3,royal_raceway,7,39387,52736,13350
+4,bowsers_castle__ai202118_star_cc0_c6_r4,bowsers_castle,2,54629,65486,10858

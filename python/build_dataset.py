@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 import racing_line as rl
-from quality import quality_flags, road_surfaces
+from quality import DROP, quality_flags, road_surfaces
 
 ROOT = Path(__file__).resolve().parents[1]
 FPS = 60
@@ -155,6 +155,8 @@ def main():
     if sign is None:
         col = stick_column(df)
         ok = df["turn_now"].notna() & df["moving"] & (df["driver"] != "ai")
+        if "quality" in df:
+            ok &= df["quality"] == "clean"
         if col and df.loc[ok, col].std() > 0:
             r = np.corrcoef(df.loc[ok, "turn_now"], df.loc[ok, col].astype(float))[0, 1]
             sign = 1 if r >= 0 else -1
@@ -175,9 +177,9 @@ def main():
     has_img = df["image"].fillna("").astype(str).str.len() > 0
     keep = has_img & (df["label"] != "")
     if line_mode:
-        crash = df["quality"] == "crash"
-        print(f"dropped {int((keep & crash).sum())} crash images")
-        keep &= ~crash
+        for q in DROP:
+            print(f"dropped {int((keep & (df['quality'] == q)).sum())} {q} images")
+        keep &= ~df["quality"].isin(DROP)
         if args.clean_only:
             keep &= df["quality"] == "clean"
         print(f"kept {int((keep & (df['quality'] != 'clean')).sum())} images with a quality flag")

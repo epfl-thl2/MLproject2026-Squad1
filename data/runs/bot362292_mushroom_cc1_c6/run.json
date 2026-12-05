@@ -1,0 +1,1 @@
+{"run": "bot362292_mushroom_cc1_c6", "driver": "bot", "cup": 0, "cc": 1, "char": 6, "seed": 362292, "races": 1, "start_frame": 1, "end_frame": 38729, "frame_every": 4, "bizhawk": "2.11.1", "rom_sha1": "579C48E211AE952530FFC8738709F078D5DD215E", "style": {"gain": 3.5840, "look_base": 26.690, "look_k": 9.418, "offset": 2.262, "noise": 17.657, "item_gap": 298}}

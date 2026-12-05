@@ -1,0 +1,5 @@
+race,dir,track,course_id,start_frame,end_frame,rows
+1,luigi_raceway__ai300919_mushroom_cc1_c1_r1,luigi_raceway,8,2667,10572,7906
+2,moo_moo_farm__ai300919_mushroom_cc1_c1_r2,moo_moo_farm,9,12485,18734,6250
+3,koopa_troopa_beach__ai300919_mushroom_cc1_c1_r3,koopa_troopa_beach,6,20660,29799,9140
+4,kalimari_desert__ai300919_mushroom_cc1_c1_r4,kalimari_desert,11,31765,40716,8952

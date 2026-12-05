@@ -28,7 +28,8 @@ def cpu_laps(df):
         kind = df[f"p{i}_type"].fillna(0).to_numpy(int)
         v = kart_speed(x, z)
         for k in np.unique(lap):
-            if k < 0 or k + 1 not in lap:
+            # only the 3 race laps: CPUs keep lapping after the finish if our kart is still out there
+            if k < 0 or k > 2 or k + 1 not in lap:
                 continue
             rows = (lap == k) & ((kind & 0x8000) != 0) & ~np.isnan(x)
             if rows.sum() < FPS * 5:

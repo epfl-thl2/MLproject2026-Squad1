@@ -1,0 +1,6 @@
+race,dir,track,course_id,start_frame,end_frame,rows
+1,toads_turnpike__ai548969_flower_cc1_c7_r1,toads_turnpike,10,2836,16932,14097
+2,toads_turnpike__ai548969_flower_cc1_c7_r2,toads_turnpike,10,18379,31111,12733
+3,toads_turnpike__ai548969_flower_cc1_c7_r3,toads_turnpike,10,32558,46259,13702
+4,frappe_snowland__ai548969_flower_cc1_c7_r4,frappe_snowland,5,48149,57392,9244
+5,choco_mountain__ai548969_flower_cc1_c7_r5,choco_mountain,1,59274,95274,36001

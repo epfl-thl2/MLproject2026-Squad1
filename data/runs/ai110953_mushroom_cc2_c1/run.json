@@ -1,0 +1,1 @@
+{"run": "ai110953_mushroom_cc2_c1", "driver": "ai", "cup": 0, "cc": 2, "char": 1, "seed": 110953, "races": 6, "start_frame": 1, "end_frame": 59960, "frame_every": 4, "bizhawk": "2.11.1", "rom_sha1": "579C48E211AE952530FFC8738709F078D5DD215E", "style": {"gain": 4.9632, "look_base": 33.259, "look_k": 10.370, "offset": -0.346, "noise": 9.400, "item_gap": 234}}

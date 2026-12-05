@@ -1,0 +1,1 @@
+{"run": "bot320092_special_cc2_c2", "driver": "bot", "cup": 3, "cc": 2, "char": 2, "seed": 320092, "races": 4, "start_frame": 1, "end_frame": 79551, "frame_every": 4, "bizhawk": "2.11.1", "rom_sha1": "579C48E211AE952530FFC8738709F078D5DD215E", "style": {"gain": 5.4564, "look_base": 27.315, "look_k": 11.782, "offset": 6.208, "noise": 20.988, "item_gap": 149}}

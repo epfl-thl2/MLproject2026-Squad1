@@ -5,6 +5,8 @@ import pandas as pd
 FPS = 60
 CRASH = 0x0D000000
 ORDER = ["respawn", "crash", "reversing", "spin", "wall_hit", "stopped", "off_road", "off_line"]
+# flags whose frames build_dataset.py leaves out of the dataset
+DROP = ["crash"]
 
 
 def dilate(mask, before, after):

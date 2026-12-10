@@ -14,12 +14,12 @@ import numpy as np
 import pandas as pd
 
 import racing_line as rl
-from quality import quality_flags, road_surfaces
+from quality import DROP, quality_flags, road_surfaces
 
 ROOT = Path(__file__).resolve().parents[1]
 FPS = 60
 CLASSES = ["HARD_LEFT", "LEFT", "STRAIGHT", "RIGHT", "HARD_RIGHT"]
-HORIZONS_S = [0.5, 1.0, 1.5, 2.0]
+HORIZONS_S = [0.5, 1.0, 1.5, 2.0, 2.5, 3.0]
 
 
 def heading(df, k):
@@ -129,8 +129,8 @@ def main():
     ap.add_argument("--processed", type=Path, default=ROOT / "data" / "processed")
     ap.add_argument("--out", type=Path, default=ROOT / "data" / "dataset")
     ap.add_argument("--labels", choices=["line", "bend", "trajectory"], default="line")
-    ap.add_argument("--horizon", type=float, default=1.5, choices=HORIZONS_S,
-                    help="seconds of warning before the turn")
+    ap.add_argument("--horizon", type=float, default=2.5, choices=HORIZONS_S,
+                    help="seconds ahead on the racing line (2.5 warns ~1.5 s before a turn, 1.5 only ~0.7 s)")
     ap.add_argument("--window", type=float, default=0.5,
                     help="seconds over which the heading change is measured")
     ap.add_argument("--straight", type=float, default=8.0, help="max deg for STRAIGHT")
@@ -155,6 +155,8 @@ def main():
     if sign is None:
         col = stick_column(df)
         ok = df["turn_now"].notna() & df["moving"] & (df["driver"] != "ai")
+        if "quality" in df:
+            ok &= df["quality"] == "clean"
         if col and df.loc[ok, col].std() > 0:
             r = np.corrcoef(df.loc[ok, "turn_now"], df.loc[ok, col].astype(float))[0, 1]
             sign = 1 if r >= 0 else -1
@@ -175,9 +177,9 @@ def main():
     has_img = df["image"].fillna("").astype(str).str.len() > 0
     keep = has_img & (df["label"] != "")
     if line_mode:
-        crash = df["quality"] == "crash"
-        print(f"dropped {int((keep & crash).sum())} crash images")
-        keep &= ~crash
+        for q in DROP:
+            print(f"dropped {int((keep & (df['quality'] == q)).sum())} {q} images")
+        keep &= ~df["quality"].isin(DROP)
         if args.clean_only:
             keep &= df["quality"] == "clean"
         print(f"kept {int((keep & (df['quality'] != 'clean')).sum())} images with a quality flag")
@@ -222,6 +224,7 @@ def main():
     print("\n" + tab.to_string())
     if line_mode:
         print("\n" + pd.crosstab(out["track"], out["quality"]).to_string())
+    print("\n" + out.groupby("driver").agg(races=("race", "nunique"), images=("image", "size")).to_string())
 
 
 if __name__ == "__main__":

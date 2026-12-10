@@ -33,7 +33,8 @@ for _, r in ipairs(races) do if r.e > last_frame then last_frame = r.e end end
 emu.limitframerate(false)
 pcall(client.SetSoundOn, false)
 
-local report = io.open(OUT_ROOT .. "/" .. RUN_DIR:match("([^/\\]+)[/\\]?$") .. "_replay_report.txt", "w")
+local RUN = RUN_DIR:match("([^/\\]+)[/\\]?$")
+local report = io.open(OUT_ROOT .. "/" .. RUN .. "_replay_report.txt", "w")
 report:write("eeprom restored: ", tostring(eeprom_ok), "\n")
 
 local ci, pad, sx, sy = 0, {}, 0, 0
@@ -54,7 +55,7 @@ while emu.framecount() <= last_frame do
     if not cur then
       local meta = string.format('{"track": "%s", "course_id": %d, "source": "bot-replay", ' ..
         '"driver": "%s", "race": %d, "frame_every": %d, "fps": 60, "replay_of": "%s"}',
-        r.track, r.course, pad["AI"] and "ai" or "bot", r.race, EVERY, r.dir)
+        r.track, r.course, RUN:match("^sim%d") and "sim" or pad["AI"] and "ai" or "bot", r.race, EVERY, r.dir)
       cur = rec.open(OUT_ROOT .. "/" .. r.dir, meta, mk, EVERY)
     end
     if (p.type & 0xE000) == 0xC000 and p.lap < 3 then

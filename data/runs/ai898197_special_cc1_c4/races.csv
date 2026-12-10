@@ -1,0 +1,13 @@
+race,dir,track,course_id,start_frame,end_frame,rows
+1,dk_jungle_parkway__ai898197_special_cc1_c4_r1,dk_jungle_parkway,18,2949,15534,12586
+2,dk_jungle_parkway__ai898197_special_cc1_c4_r2,dk_jungle_parkway,18,17019,28732,11714
+3,dk_jungle_parkway__ai898197_special_cc1_c4_r3,dk_jungle_parkway,18,30217,41754,11538
+4,dk_jungle_parkway__ai898197_special_cc1_c4_r4,dk_jungle_parkway,18,43239,54748,11510
+5,yoshi_valley__ai898197_special_cc1_c4_r5,yoshi_valley,4,56663,68368,11706
+6,yoshi_valley__ai898197_special_cc1_c4_r6,yoshi_valley,4,69814,81419,11606
+7,yoshi_valley__ai898197_special_cc1_c4_r7,yoshi_valley,4,82865,92608,9744
+8,banshee_boardwalk__ai898197_special_cc1_c4_r8,banshee_boardwalk,3,94461,103902,9442
+9,banshee_boardwalk__ai898197_special_cc1_c4_r9,banshee_boardwalk,3,105343,115386,10044
+10,banshee_boardwalk__ai898197_special_cc1_c4_r10,banshee_boardwalk,3,116827,125996,9170
+11,banshee_boardwalk__ai898197_special_cc1_c4_r11,banshee_boardwalk,3,127437,137240,9804
+12,rainbow_road__ai898197_special_cc1_c4_r12,rainbow_road,13,139144,163553,24410

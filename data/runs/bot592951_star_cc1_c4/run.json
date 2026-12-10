@@ -1,0 +1,1 @@
+{"run": "bot592951_star_cc1_c4", "driver": "bot", "cup": 2, "cc": 1, "char": 4, "seed": 592951, "races": 3, "start_frame": 1, "end_frame": 45497, "frame_every": 4, "bizhawk": "2.11.1", "rom_sha1": "579C48E211AE952530FFC8738709F078D5DD215E", "style": {"gain": 4.9075, "look_base": 44.194, "look_k": 8.016, "offset": 2.674, "noise": 8.955, "item_gap": 295}}

@@ -1,0 +1,1 @@
+{"run": "bot298531_flower_cc2_c1", "driver": "bot", "cup": 1, "cc": 2, "char": 1, "seed": 298531, "races": 2, "start_frame": 1, "end_frame": 37338, "frame_every": 4, "bizhawk": "2.11.1", "rom_sha1": "579C48E211AE952530FFC8738709F078D5DD215E", "style": {"gain": 3.2039, "look_base": 30.778, "look_k": 9.354, "offset": 3.418, "noise": 8.394, "item_gap": 359}}

@@ -41,6 +41,40 @@ local STYLE = {
 }
 local STEER_SIGN = tonumber(env("MK_STEER_SIGN", "1"))
 
+-- simulated blind player (driver "sim"): steers only from the assistant's cues, late and imprecise.
+-- "spoken" hears the spoken cues and steers for a while after each; "continuous" follows the cue
+-- of every screenshot, like a steady left/right tone.
+local SIM_DIR = env("MK_SIM_DIR", "")
+local SIM = { listen = env("MK_LISTEN", "mix"), delay = 0, strength = 0, turn_time = 0 }
+if DRIVER == "sim" then
+  SIM.delay = math.floor(rnd(0.3, 0.7) * 60)
+  SIM.strength = rnd(80, 127)
+  SIM.turn_time = math.floor(rnd(0.5, 1.0) * 60)
+  if SIM.listen == "mix" then SIM.listen = math.random() < 0.5 and "spoken" or "continuous" end
+end
+local CUE_STICK = { HARD_LEFT = -1, LEFT = -0.5, STRAIGHT = 0, RIGHT = 0.5, HARD_RIGHT = 1 }
+local heard, sim_target, sim_until, sim_stick, sim_shot = {}, 0, 0, 0, 0
+
+-- hands the screen to python/assist.py --sim and waits for its cue
+local function ask_assistant(frame, char)
+  sim_shot = sim_shot + 1
+  local name = "screen" .. (sim_shot % 3) .. ".png"
+  client.screenshot(SIM_DIR .. "/" .. name)
+  local f = io.open(SIM_DIR .. "/latest.txt", "w")
+  f:write(frame, " ", char, " ", name, "\n")
+  f:close()
+  local start = os.clock()
+  while os.clock() - start < 20 do
+    local h = io.open(SIM_DIR .. "/cue.txt", "r")
+    if h then
+      local fr, cue, spoken = (h:read("a") or ""):match("^(%d+) (%S+) (%S+)\n")
+      h:close()
+      if tonumber(fr) == frame then return cue, spoken end
+    end
+  end
+  error("no answer from assist.py for frame " .. frame)
+end
+
 -- menu inputs: frame, button
 local sched = {}
 local function press(f, b, hold) sched[#sched + 1] = { f = f, b = b, h = hold or 4 } end
@@ -182,7 +216,7 @@ local hx, hz = 1, 0
 local noise = 0
 local reverse_left, moved, lost, grace, unsticks = 0, false, 0, 0, 0
 local hist_x, hist_z = {}, {}
-local RACE_MAX = 60 * 60 * 10   -- 10 min
+local RACE_MAX = 60 * 60 * tonumber(env("MK_RACE_MINUTES", "10"))
 local racing = false
 local finished_races = 0
 local last_course, retries = nil, 0
@@ -207,6 +241,7 @@ for f = 0, MAXF do
       reset_trails(); start_log(course)
       hx, hz, reverse_left, moved, lost, grace = 1, 0, 0, false, 0, 240
       hist_x, hist_z = {}, {}
+      heard, sim_target, sim_until, sim_stick = {}, 0, 0, 0
     elseif racing and not now_racing then
       stop_log(); post_race = 0
       -- 5th-8th place gives "Retry", which replays the same track
@@ -245,6 +280,25 @@ for f = 0, MAXF do
         stick = STEER_SIGN * STYLE.gain * ang + noise
         pad["A"] = true
       elseif lost > 240 then
+        pad["A"] = true
+      end
+      if DRIVER == "sim" then
+        if emu.framecount() % 4 == 0 then
+          local cue, spoken = ask_assistant(emu.framecount(), p.char)
+          heard[#heard + 1] = { at = f + SIM.delay, cue = cue, spoken = spoken }
+        end
+        while heard[1] and heard[1].at <= f do
+          local h = table.remove(heard, 1)
+          if SIM.listen == "continuous" then
+            sim_target = CUE_STICK[h.cue]
+          elseif h.spoken ~= "-" then
+            sim_target = CUE_STICK[h.spoken]
+            sim_until = f + SIM.turn_time * (math.abs(sim_target) == 1 and 1.5 or 1)
+          end
+        end
+        if SIM.listen == "spoken" and f > sim_until then sim_target = 0 end
+        sim_stick = sim_stick + (sim_target * SIM.strength - sim_stick) * 0.2
+        stick = sim_stick + noise
         pad["A"] = true
       end
       -- stuck check: less than 40 units in 1.5 s -> reverse for a bit
@@ -306,10 +360,12 @@ local okv, ver = pcall(client.getversion)
 local rj = io.open(RUN_DIR .. "/run.json", "w")
 rj:write(string.format('{"run": "%s", "driver": "%s", "cup": %d, "cc": %d, "char": %d, "seed": %d, "races": %d, ' ..
   '"start_frame": %d, "end_frame": %d, "frame_every": %d, "bizhawk": "%s", "rom_sha1": "%s", ' ..
-  '"style": {"gain": %.4f, "look_base": %.3f, "look_k": %.3f, "offset": %.3f, "noise": %.3f, "item_gap": %d}}\n',
+  '"style": {"gain": %.4f, "look_base": %.3f, "look_k": %.3f, "offset": %.3f, "noise": %.3f, "item_gap": %d}, ' ..
+  '"sim": {"listen": "%s", "delay": %d, "strength": %.1f, "turn_time": %d}}\n',
   RUN, DRIVER, CUP, CC, CHAR, SEED, race_idx, START_FRAME, emu.framecount(), EVERY,
   okv and tostring(ver) or "?", tostring(gameinfo.getromhash()),
-  STYLE.gain, STYLE.look_base, STYLE.look_k, STYLE.offset, STYLE.noise, STYLE.item_gap))
+  STYLE.gain, STYLE.look_base, STYLE.look_k, STYLE.offset, STYLE.noise, STYLE.item_gap,
+  SIM.listen, SIM.delay, SIM.strength, SIM.turn_time))
 rj:close()
 if dbg then dbg:close() end
 client.exit()

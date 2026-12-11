@@ -4,7 +4,9 @@ pandas
 pillow
 matplotlib
 
-# Model training / live assistant (install when you get there):
-#   py -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128   (NVIDIA GPU)
-#   py -m pip install torch torchvision                                                       (CPU only)
-#   py -m pip install pyttsx3 sounddevice
+# Direction model and voice assistant
+torch
+torchvision
+# for an NVIDIA GPU, install torch from the CUDA index instead:
+#   py -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+# assist.py and make_voices.py use the built-in Windows voices (winsound), so no audio packages are needed

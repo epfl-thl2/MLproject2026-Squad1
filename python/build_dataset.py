@@ -19,7 +19,7 @@ from quality import DROP, quality_flags, road_surfaces
 ROOT = Path(__file__).resolve().parents[1]
 FPS = 60
 CLASSES = ["HARD_LEFT", "LEFT", "STRAIGHT", "RIGHT", "HARD_RIGHT"]
-HORIZONS_S = [0.5, 1.0, 1.5, 2.0]
+HORIZONS_S = [0.5, 1.0, 1.5, 2.0, 2.5, 3.0]
 
 
 def heading(df, k):
@@ -129,8 +129,8 @@ def main():
     ap.add_argument("--processed", type=Path, default=ROOT / "data" / "processed")
     ap.add_argument("--out", type=Path, default=ROOT / "data" / "dataset")
     ap.add_argument("--labels", choices=["line", "bend", "trajectory"], default="line")
-    ap.add_argument("--horizon", type=float, default=1.5, choices=HORIZONS_S,
-                    help="seconds of warning before the turn")
+    ap.add_argument("--horizon", type=float, default=2.5, choices=HORIZONS_S,
+                    help="seconds ahead on the racing line (2.5 warns ~1.5 s before a turn, 1.5 only ~0.7 s)")
     ap.add_argument("--window", type=float, default=0.5,
                     help="seconds over which the heading change is measured")
     ap.add_argument("--straight", type=float, default=8.0, help="max deg for STRAIGHT")

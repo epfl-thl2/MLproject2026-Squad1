@@ -4,7 +4,12 @@
 tools/
 .venv/
 data/processed/
-data/dataset/
+data/dataset*/
+data/cache/
 data/replayed/
 data/lua_errors.txt
+data/live/
+data/voices/
+data/models/
+models/
 __pycache__/

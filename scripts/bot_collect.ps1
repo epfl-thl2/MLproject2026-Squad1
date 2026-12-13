@@ -3,7 +3,7 @@
 #   .\scripts\bot_collect.ps1 -Runs 10 -Workers 4    (4 emulators at once)
 #   .\scripts\bot_collect.ps1 -Cups 0 -Races 1       (quick test)
 #   .\scripts\bot_collect.ps1 -Driver sim -Model models\direction.pt   (simulated blind player)
-#   .\scripts\bot_collect.ps1 -Driver sim -Mode argmax -Tag argmax -Seed 1000 -CC 1
+#   .\scripts\bot_collect.ps1 -Driver sim -Mode argmax -Tag argmax -Seed 1000
 #       -Mode overrides the cue decision stored in the model; -Tag goes into the run names
 #       (sim<Tag><seed>_...) so settings don't overwrite each other: compare them with python\eval_sim.py
 param(
@@ -101,8 +101,9 @@ try {
             $job++
             if ($Slot -ge 0 -and ($job % $Workers) -ne $Slot) { continue }
             $s  = if ($Seed -ge 0) { $Seed + $r - 1 } else { Get-Random -Maximum 1000000 }
-            $engine = if ($CC -ge 0) { $CC } else { Get-Random -Maximum 3 }
-            $ch = if ($Char -ge 0) { $Char } else { Get-Random -Maximum 8 }
+            # with -Seed, a random cc and character follow from the seed, so the same -Seed gives the same races
+            $engine = if ($CC -ge 0) { $CC } elseif ($Seed -ge 0) { $s % 3 } else { Get-Random -Maximum 3 }
+            $ch = if ($Char -ge 0) { $Char } elseif ($Seed -ge 0) { [int][Math]::Floor($s / 3) % 8 } else { Get-Random -Maximum 8 }
             $who = if ($Driver -eq "mix") { Get-Random "bot", "ai" } else { $Driver }
             $run = "{0}{1}{2}_{3}_cc{4}_c{5}" -f $who, $Tag, $s, $cupNames[$cup], $engine, $ch
 

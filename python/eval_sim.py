@@ -4,8 +4,9 @@ Reads the sim races in data/processed (scripts/bot_collect.ps1 -Driver sim -Tag 
 the tags: races finished, finish time and place, and the share of racing time spent off the CPU
 line, off the road, against walls, spinning or stuck. Intervals come from resampling the races.
 
-Run every setting with the same -Seed (and -CC, -Char) so each race has a twin in the other
-settings: the same track, character and simulated player. Those twins are compared directly.
+Run every setting with the same -Seed (cc and character then follow from it) so each race has a
+twin in the other settings: the same track, character and simulated player. Those twins are
+compared directly.
 
   eval_sim.py                         every tag
   eval_sim.py --tags argmax cost      only these, the first one is the baseline
@@ -141,7 +142,7 @@ def main():
         other = by_twin(tag)
         both = base.index.intersection(other.index)
         if len(both) == 0:
-            print(f"\n{tag} vs {tags[0]}: no twin races (run both with the same -Seed, -CC and -Char)")
+            print(f"\n{tag} vs {tags[0]}: no twin races (run both with the same -Seed)")
             continue
         print(f"\n{tag} vs {tags[0]} on {len(both)} twin races (difference, {tag} minus {tags[0]}):")
         for m, pct in [("finished", True), ("clean", True), ("off_line", True), ("wall_hit", True), ("time s", False)]:

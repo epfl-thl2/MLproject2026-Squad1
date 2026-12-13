@@ -3,6 +3,9 @@
 #   .\scripts\bot_collect.ps1 -Runs 10 -Workers 4    (4 emulators at once)
 #   .\scripts\bot_collect.ps1 -Cups 0 -Races 1       (quick test)
 #   .\scripts\bot_collect.ps1 -Driver sim -Model models\direction.pt   (simulated blind player)
+#   .\scripts\bot_collect.ps1 -Driver sim -Mode argmax -Tag argmax -Seed 1000 -CC 1
+#       -Mode overrides the cue decision stored in the model; -Tag goes into the run names
+#       (sim<Tag><seed>_...) so settings don't overwrite each other: compare them with python\eval_sim.py
 param(
     [int[]]$Cups = @(0, 1, 2, 3),
     [int]$Runs = 1,
@@ -21,6 +24,10 @@ param(
     [string]$Model = "",    # sim: the model the simulated player listens to
     [ValidateSet("spoken", "continuous", "mix")]
     [string]$Listen = "mix",
+    [ValidateSet("argmax", "cost", "angle", "blend")]
+    [string]$Mode = "",     # sim: cue decision instead of the one stored in the model
+    [ValidatePattern('^[A-Za-z0-9]*$')]
+    [string]$Tag = "",      # letters and digits only, added to the run names
     [int]$RaceMinutes = 10,
     [int]$Workers = 1,
     [int]$Slot = -1,        # set internally for each worker
@@ -80,9 +87,11 @@ if ($Driver -eq "sim") {
     Remove-Item (Join-Path $simDir "*.txt") -ErrorAction SilentlyContinue
     $env:MK_SIM_DIR = $simDir.Replace("\", "/")
     $env:MK_LISTEN = $Listen
+    $assistArgs = @("`"$(Join-Path $root 'python\assist.py')`"", "--live", "`"$simDir`"", "--sim", "--model", "`"$Model`"")
+    if ($Mode) { $assistArgs += @("--mode", $Mode) }
     $assistant = Start-Process -FilePath $py -PassThru -WindowStyle Hidden `
         -RedirectStandardOutput (Join-Path $simDir "assist_out.log") -RedirectStandardError (Join-Path $simDir "assist_err.log") `
-        -ArgumentList "`"$(Join-Path $root 'python\assist.py')`"", "--live", "`"$simDir`"", "--sim", "--model", "`"$Model`""
+        -ArgumentList $assistArgs
 }
 
 try {
@@ -95,7 +104,7 @@ try {
             $engine = if ($CC -ge 0) { $CC } else { Get-Random -Maximum 3 }
             $ch = if ($Char -ge 0) { $Char } else { Get-Random -Maximum 8 }
             $who = if ($Driver -eq "mix") { Get-Random "bot", "ai" } else { $Driver }
-            $run = "{0}{1}_{2}_cc{3}_c{4}" -f $who, $s, $cupNames[$cup], $engine, $ch
+            $run = "{0}{1}{2}_{3}_cc{4}_c{5}" -f $who, $Tag, $s, $cupNames[$cup], $engine, $ch
 
             $env:MK_CUP = "$cup"; $env:MK_CC = "$engine"; $env:MK_CHAR = "$ch"; $env:MK_SEED = "$s"
             $env:MK_DRIVER = $who; $env:MK_RACES = "$Races"; $env:MK_FRAME_EVERY = "$Every"; $env:MK_RUN_ID = $run
@@ -120,6 +129,12 @@ try {
                 $n = 0; $csv = Join-Path $d.FullName "telemetry.csv"
                 if (Test-Path $csv) { $n = (Get-Content $csv | Measure-Object -Line).Lines - 1 }
                 Write-Host ("{0}    {1}: {2} frames" -f $tag, $d.Name, $n)
+            }
+            if ($Driver -eq "sim") {
+                # which assistant the simulated player listened to, for python\eval_sim.py
+                $usedMode = if ($Mode) { $Mode } else { "stored" }
+                $info = @{ tag = $Tag; model = $Model; mode = $usedMode; listen = $Listen } | ConvertTo-Json
+                foreach ($d in $made) { $info | Out-File -Encoding utf8 (Join-Path $d.FullName "sim.json") }
             }
             if ($made.Count -gt 0) {
                 & $py (Join-Path $root "python\compress_frames.py") @($made | ForEach-Object { $_.FullName })

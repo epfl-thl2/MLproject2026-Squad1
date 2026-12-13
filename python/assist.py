@@ -92,26 +92,32 @@ def main():
     ap.add_argument("--model", type=Path, default=ROOT / "models" / "direction.pt")
     ap.add_argument("--voices", type=Path, default=ROOT / "data" / "voices")
     ap.add_argument("--sim", action="store_true")
+    ap.add_argument("--mode", choices=["argmax", "cost", "angle", "blend"],
+                    help="cue decision to use instead of the one stored in the model")
     args = ap.parse_args()
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     model = dm.load(args.model, device)
-    cues = Cues()
+    decision = {**model.decision, **({"mode": args.mode} if args.mode else {})}
+    cues = Cues(decision["hold"], decision["gap"], decision["again"])
     screens = deque(maxlen=dm.STEP // 4 + 1)
     probs = deque(maxlen=3)
+    angles = deque(maxlen=3)
     last_frame = None
-    print("assistant ready")
+    print(f"assistant ready (cue decision: {decision['mode']}, temperature {decision['T']:.2f})")
 
     for frame, char, img in live_frames(args.live) if args.live else race_frames(args.race):
         if last_frame is not None and not 0 < frame - last_frame <= dm.STEP:
             screens.clear()
             probs.clear()
+            angles.clear()
         last_frame = frame
         screens.append(torch.from_numpy(img[None]).to(device))
         with torch.no_grad():
-            p = model.probs(dm.to_input(screens[-1], screens[0]))[0].cpu().numpy()
-        probs.append(p)
-        now = dm.CLASSES[int(np.mean(probs, 0).argmax())]
+            p, a = model.outputs(dm.to_input(screens[-1], screens[0]), decision["T"])
+        probs.append(p[0].cpu().numpy())
+        angles.append(float(a[0]))
+        now = dm.CLASSES[int(dm.decide(np.mean(probs, 0), np.mean(angles), decision))]
         cue = cues.update(now, frame / 60)
         if args.sim:
             answer(args.live, frame, now, cue)

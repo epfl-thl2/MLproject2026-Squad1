@@ -1,4 +1,4 @@
-"""Speaks the direction cue in the voice of your character.
+"""Speaks the direction cue.
 
   --live <dir>   screenshots from lua/assist.lua while you play (scripts/assist.ps1 sets this up)
   --race <dir>   a recorded race from data/processed, played back in real time (to try it out)
@@ -15,7 +15,6 @@ import pandas as pd
 import torch
 
 import direction_model as dm
-from make_voices import CHARACTERS
 
 ROOT = Path(__file__).resolve().parents[1]
 SIDE = {"HARD_LEFT": -2, "LEFT": -1, "STRAIGHT": 0, "RIGHT": 1, "HARD_RIGHT": 2}
@@ -70,9 +69,8 @@ class Cues:
         return cue
 
 
-def play(voices, cue, char):
-    name = CHARACTERS.get(char, CHARACTERS[0])[0]
-    winsound.PlaySound(str(voices / name / f"{cue}.wav"), winsound.SND_FILENAME | winsound.SND_ASYNC)
+def play(voices, cue):
+    winsound.PlaySound(str(voices / f"{cue}.wav"), winsound.SND_FILENAME | winsound.SND_ASYNC)
 
 
 def answer(folder, frame, cue, spoken):
@@ -116,7 +114,7 @@ def main():
         if args.sim:
             answer(args.live, frame, now, cue)
         elif cue:
-            play(args.voices, cue, char)
+            play(args.voices, cue)
             print(f"frame {frame}: {cue}", flush=True)
 
 

@@ -11,7 +11,7 @@ if (-not $Rom) { $Rom = (Get-ChildItem $root -Filter *.z64 | Select-Object -Firs
 if (-not (Test-Path $Rom)) { throw "ROM not found. Pass -Rom <path to .z64>." }
 if (-not (Test-Path $Model)) { throw "No model at $Model. Train one with python\train_direction.py --test none." }
 
-if (-not (Test-Path (Join-Path $root "data\voices"))) { & $py (Join-Path $root "python\make_voices.py") }
+if (-not (Test-Path (Join-Path $root "data\voices\LEFT.wav"))) { & $py (Join-Path $root "python\make_voices.py") }
 $live = Join-Path $root "data\live"
 New-Item -ItemType Directory -Force $live | Out-Null
 Remove-Item (Join-Path $live "latest.txt") -ErrorAction SilentlyContinue

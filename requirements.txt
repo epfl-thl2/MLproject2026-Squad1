@@ -9,4 +9,7 @@ torch
 torchvision
 # for an NVIDIA GPU, install torch from the CUDA index instead:
 #   py -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
-# assist.py and make_voices.py use the built-in Windows voices (winsound), so no audio packages are needed
+
+# make_voices.py (the voice files, made once; needs internet)
+edge-tts
+soundfile

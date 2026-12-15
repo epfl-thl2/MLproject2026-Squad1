@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MK64 Blind-Assist</title>
+<style>
+  body { font-family: system-ui, sans-serif; font-size: 18px; line-height: 1.5; max-width: 760px;
+         margin: 0 auto; padding: 24px; background: #fafafa; color: #111; }
+  h1 { font-size: 30px; margin-bottom: 4px; }
+  h2 { font-size: 21px; margin: 32px 0 8px; }
+  p.lead { margin-top: 0; color: #444; }
+  button { font: inherit; padding: 10px 18px; border: 2px solid #222; border-radius: 8px; background: #fff;
+           cursor: pointer; }
+  button[aria-pressed="true"] { background: #222; color: #fff; }
+  button:focus-visible { outline: 4px solid #e08a00; outline-offset: 2px; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  #start { font-size: 24px; padding: 16px 40px; background: #1d6b2c; color: #fff; border-color: #1d6b2c; }
+  .step { background: #fff; border: 1px solid #ccc; border-radius: 8px; padding: 12px 14px; margin: 10px 0; }
+  .step b { display: block; }
+  pre { background: #f0f0f0; padding: 8px 10px; border-radius: 6px; margin: 8px 0; white-space: pre-wrap;
+        font-size: 16px; }
+  .note { color: #555; font-size: 16px; }
+  ul.checks { list-style: none; padding: 0; }
+  ul.checks li { padding: 6px 0; border-bottom: 1px solid #e3e3e3; }
+  .ok { color: #1d6b2c; font-weight: bold; }
+  .warn { color: #a05a00; font-weight: bold; }
+  .missing { color: #b00020; font-weight: bold; }
+  #message { font-size: 20px; min-height: 1.5em; margin-top: 12px; }
+  table { border-collapse: collapse; font-size: 15px; margin-top: 8px; }
+  td { padding: 2px 12px 2px 0; font-family: ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<h1>MK64 Blind-Assist</h1>
+<p class="lead">Mario Kart 64 with spoken steering cues. Press <kbd>1</kbd> for English or <kbd>2</kbd> for
+  Swedish to start the game right away.</p>
+
+<h2 id="h-lang">1. Voice language</h2>
+<div class="row" role="group" aria-labelledby="h-lang">
+  <button data-lang="en" aria-pressed="false">1 &nbsp;English</button>
+  <button data-lang="sv" aria-pressed="false">2 &nbsp;Svenska</button>
+</div>
+
+<h2 id="h-system">2. Computer</h2>
+<div class="row" role="group" aria-labelledby="h-system">
+  <button data-system="Windows" aria-pressed="false">Windows</button>
+  <button data-system="Darwin" aria-pressed="false">Mac</button>
+  <button data-system="Linux" aria-pressed="false">Linux</button>
+</div>
+<p class="note" id="system-note"></p>
+
+<h2>3. Install (once)</h2>
+<div id="install"></div>
+
+<h2>4. Check</h2>
+<ul class="checks" id="checks" aria-live="polite"><li>Checking…</li></ul>
+<button id="recheck">Check again</button>
+
+<h2>5. Emulator settings</h2>
+<p class="note">The game always starts with these settings: network commands for the assistant, screenshots
+  without the white flash, the 320x240 picture the model was trained on, the keys below, and no fast forward or
+  slow motion keys. They are used only when the game is started from this page, so your own RetroArch setup
+  stays as it is.</p>
+<p><b>Keys:</b> arrows steer, <kbd>A</kbd> accelerate, <kbd>S</kbd> brake, <kbd>D</kbd> use item,
+  <kbd>W</kbd> hop, <kbd>Enter</kbd> pause / start, <kbd>Esc</kbd> twice to quit. A gamepad works as usual.</p>
+<button id="settings">Apply settings</button>
+<div id="settings-out"></div>
+
+<h2>6. Play</h2>
+<button id="start">Start game</button>
+<p id="message" role="status" aria-live="polite"></p>
+
+<p style="margin-top: 40px"><button id="quit">Close this page's helper</button></p>
+
+<script>
+const CORE = "Start RetroArch once, then: Main Menu > Online Updater > Core Downloader > " +
+             "Nintendo - Nintendo 64 (Mupen64Plus-Next). Close RetroArch afterwards.";
+const INSTALL = {
+  Windows: [
+    ["RetroArch, the emulator (PowerShell)", "winget install Libretro.RetroArch"],
+    ["The Nintendo 64 core", null, CORE],
+    ["Python packages (PowerShell, in the project folder)",
+     "py -m venv .venv\n.venv\\Scripts\\pip install -r requirements-play.txt"],
+  ],
+  Darwin: [
+    ["RetroArch, the emulator (Terminal)", "brew install --cask retroarch", "Needs Homebrew, from brew.sh."],
+    ["The Nintendo 64 core", null, CORE],
+    ["Python packages (Terminal, in the project folder)",
+     "python3 -m venv .venv\n.venv/bin/pip install -r requirements-play.txt"],
+  ],
+  Linux: [
+    ["RetroArch, the emulator (terminal)", "flatpak install flathub org.libretro.RetroArch"],
+    ["The Nintendo 64 core", null, CORE],
+    ["Sound library", "sudo apt install libportaudio2", "On Debian and Ubuntu. Other systems call it portaudio."],
+    ["Python packages (terminal, in the project folder)",
+     "python3 -m venv .venv\n.venv/bin/pip install -r requirements-play.txt"],
+  ],
+};
+const NAMES = {Windows: "Windows", Darwin: "Mac", Linux: "Linux"};
+const LABEL = {ok: "OK", warn: "Check", missing: "Missing"};
+
+let here = null;
+let lang = localStorage.getItem("lang");
+let running = false;
+const $ = (id) => document.getElementById(id);
+
+async function api(path, body) {
+  const options = body === undefined ? {} :
+    {method: "POST", headers: {"Content-Type": "application/json", "X-MK64": "1"}, body: JSON.stringify(body)};
+  return (await fetch(path, options)).json();
+}
+
+function say(text) { $("message").textContent = text; }
+
+function pickLang(value) {
+  lang = value;
+  localStorage.setItem("lang", value);
+  for (const b of document.querySelectorAll("[data-lang]")) b.setAttribute("aria-pressed", b.dataset.lang === value);
+}
+
+function showSystem(system) {
+  for (const b of document.querySelectorAll("[data-system]"))
+    b.setAttribute("aria-pressed", b.dataset.system === system);
+  $("system-note").textContent = system === here ? `This computer runs ${NAMES[here]}.` :
+    `Showing the steps for ${NAMES[system]}. This computer runs ${NAMES[here]}, and the game starts here.`;
+  $("install").replaceChildren(...INSTALL[system].map(([what, command, note]) => {
+    const step = document.createElement("div");
+    step.className = "step";
+    step.append(Object.assign(document.createElement("b"), {textContent: what}));
+    if (command) {
+      step.append(Object.assign(document.createElement("pre"), {textContent: command}));
+      const copy = Object.assign(document.createElement("button"), {textContent: "Copy command"});
+      copy.onclick = async () => {
+        await navigator.clipboard.writeText(command);
+        copy.textContent = "Copied";
+        setTimeout(() => copy.textContent = "Copy command", 1500);
+      };
+      step.append(copy);
+    }
+    if (note) step.append(Object.assign(document.createElement("p"), {className: "note", textContent: note}));
+    return step;
+  }));
+}
+
+async function runChecks() {
+  $("checks").replaceChildren(Object.assign(document.createElement("li"), {textContent: "Checking…"}));
+  const {checks} = await api("/api/check");
+  $("checks").replaceChildren(...checks.map((c) => {
+    const li = document.createElement("li");
+    li.append(Object.assign(document.createElement("span"), {className: c.state, textContent: LABEL[c.state]}),
+              ` ${c.name}: ${c.text}`);
+    return li;
+  }));
+}
+
+async function applySettings() {
+  const {settings} = await api("/api/settings", {});
+  const table = document.createElement("table");
+  for (const [k, v] of Object.entries(settings)) table.insertRow().append(
+    Object.assign(document.createElement("td"), {textContent: k}),
+    Object.assign(document.createElement("td"), {textContent: v}));
+  $("settings-out").replaceChildren(
+    Object.assign(document.createElement("p"), {textContent: "Settings ready. They are used every time you start from here."}),
+    table);
+}
+
+async function start() {
+  if (running) return say("The game is already running.");
+  if (!lang) return say("Choose a language first: press 1 for English or 2 for Swedish.");
+  say("Starting…");
+  const result = await api("/api/start", {lang});
+  if (result.error) return say(result.error);
+  say("Game started. Close RetroArch to stop the game and the voice.");
+  poll();
+}
+
+async function poll() {
+  const state = await api("/api/state");
+  running = state.running;
+  $("start").disabled = running;
+  if (state.error) say(state.error);
+  if (running) setTimeout(poll, 2000);
+  else if ($("message").textContent.startsWith("Game started")) say("The game is closed.");
+}
+
+document.querySelectorAll("[data-lang]").forEach((b) => b.onclick = () => pickLang(b.dataset.lang));
+document.querySelectorAll("[data-system]").forEach((b) => b.onclick = () => showSystem(b.dataset.system));
+$("recheck").onclick = runChecks;
+$("settings").onclick = applySettings;
+$("start").onclick = start;
+$("quit").onclick = async () => {
+  const result = await api("/api/quit", {});
+  say(result.error || "The helper is closed. You can close this page.");
+};
+document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  const value = {"1": "en", "2": "sv"}[e.key];
+  if (value) { pickLang(value); start(); }
+});
+
+(async () => {
+  if (lang) pickLang(lang);
+  const state = await api("/api/state");
+  here = state.system;
+  showSystem(here);
+  running = state.running;
+  if (running) { say("The game is running."); poll(); }
+  runChecks();
+})();
+</script>
+</body>
+</html>

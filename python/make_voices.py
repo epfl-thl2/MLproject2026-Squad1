@@ -1,6 +1,10 @@
-"""Makes the spoken cues in data/voices/<CUE>.wav with a Microsoft neural voice (needs internet once).
+"""Makes the spoken cues in data/voices/<lang>/<CUE>.wav with Microsoft neural voices (needs internet once).
 
-Left cues are a bit louder in the left ear, right cues in the right.
+  python make_voices.py              English and Swedish
+  python make_voices.py --lang sv    only Swedish
+
+Left cues are a bit louder in the left ear, right cues in the right. PROMPT is the language question
+start.py asks.
 """
 import argparse
 import asyncio
@@ -13,7 +17,12 @@ import numpy as np
 import soundfile as sf
 
 ROOT = Path(__file__).resolve().parents[1]
-WORDS = {"HARD_LEFT": "hard left", "LEFT": "left", "RIGHT": "right", "HARD_RIGHT": "hard right"}
+LANGUAGES = {
+    "en": ("en-US-JennyNeural", {"HARD_LEFT": "hard left", "LEFT": "left", "RIGHT": "right",
+                                 "HARD_RIGHT": "hard right", "PROMPT": "Press 1 for English."}),
+    "sv": ("sv-SE-SofieNeural", {"HARD_LEFT": "skarp vänster", "LEFT": "vänster", "RIGHT": "höger",
+                                 "HARD_RIGHT": "skarp höger", "PROMPT": "Tryck 2 för svenska."}),
+}
 PAN = {"HARD_LEFT": (1, 0.35), "LEFT": (1, 0.5), "RIGHT": (0.5, 1), "HARD_RIGHT": (0.35, 1)}
 
 
@@ -35,25 +44,30 @@ def write_wav(path, left, right, rate):
         w.writeframes(stereo.tobytes())
 
 
-async def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--voice", default="en-US-JennyNeural")
-    ap.add_argument("--rate", default="+15%")
-    args = ap.parse_args()
-
-    out = ROOT / "data" / "voices"
+async def make(lang, rate):
+    voice, words = LANGUAGES[lang]
+    out = ROOT / "data" / "voices" / lang
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
-        for cue, text in WORDS.items():
+        for cue, text in words.items():
             mp3 = Path(tmp) / f"{cue}.mp3"
-            await edge_tts.Communicate(text, args.voice, rate=args.rate).save(str(mp3))
-            a, rate = sf.read(mp3)
-            a = trim(a, rate)
+            await edge_tts.Communicate(text, voice, rate=rate).save(str(mp3))
+            a, sr = sf.read(mp3)
+            a = trim(a, sr)
             a *= 0.8 / np.abs(a).max()
-            left, right = PAN[cue]
-            write_wav(out / f"{cue}.wav", a * left, a * right, rate)
+            left, right = PAN.get(cue, (1, 1))
+            write_wav(out / f"{cue}.wav", a * left, a * right, sr)
     print(f"voices written to {out}")
 
 
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--lang", nargs="+", choices=LANGUAGES, default=list(LANGUAGES))
+    ap.add_argument("--rate", default="+15%")
+    args = ap.parse_args()
+    for lang in args.lang:
+        asyncio.run(make(lang, args.rate))
+
+
 if __name__ == "__main__":
-    asyncio.run(main())
+    main()

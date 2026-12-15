@@ -118,7 +118,7 @@ class Cues:
     """Decides when to speak: only turns that last `hold` seconds, once per turn,
     with a reminder every `again` seconds while the turn is still needed."""
 
-    def __init__(self, hold=0.3, gap=1.0, again=2.0):
+    def __init__(self, hold=0.15, gap=1.0, again=2.0):
         self.hold, self.gap, self.again = hold, gap, again
         self.cue, self.since = "STRAIGHT", 0.0
         self.said, self.seen, self.when = "STRAIGHT", -99.0, -99.0

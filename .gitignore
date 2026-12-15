@@ -9,7 +9,8 @@ data/cache/
 data/replayed/
 data/lua_errors.txt
 data/live/
-data/voices/
+data/retroarch_races/
 data/models/
-models/
+models/*
+!models/direction.onnx
 __pycache__/

@@ -10,6 +10,12 @@ torchvision
 # for an NVIDIA GPU, install torch from the CUDA index instead:
 #   py -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
 
+# export_onnx.py and the assistant
+onnx
+onnxscript
+onnxruntime
+sounddevice
+
 # make_voices.py (the voice files, made once; needs internet)
 edge-tts
 soundfile

@@ -1,46 +1,116 @@
 """Speaks the direction cue.
 
-  --live <dir>   screenshots from lua/assist.lua while you play (scripts/assist.ps1 sets this up)
-  --race <dir>   a recorded race from data/processed, played back in real time (to try it out)
-  --sim          for the simulated blind player in bot.lua: no sound, every answer goes to <dir>/cue.txt
+  --retroarch <dir>  screenshots (saved by RetroArch into <dir>) and game memory from RetroArch (start.py)
+  --live <dir>       screenshots from lua/assist.lua in BizHawk (scripts/assist.ps1)
+  --race <dir>       a recorded race from data/processed, played back in real time (to try it out)
+  --sim              for the simulated blind player in bot.lua: no sound, every answer goes to <dir>/cue.txt
 """
 import argparse
 import time
-import winsound
 from collections import deque
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import torch
+import sounddevice as sd
+import soundfile as sf
+from PIL import Image
 
-import direction_model as dm
+import mk64
+from retroarch import RetroArch, Screenshots
 
 ROOT = Path(__file__).resolve().parents[1]
 SIDE = {"HARD_LEFT": -2, "LEFT": -1, "STRAIGHT": 0, "RIGHT": 1, "HARD_RIGHT": 2}
 
 
-def live_frames(folder):
+class Model:
+    """direction.onnx runs on onnxruntime (no PyTorch needed), direction.pt on PyTorch."""
+
+    def __init__(self, path):
+        if path.suffix == ".onnx":
+            import onnxruntime as ort
+            # one thread is plenty (~12 ms per screen); by default onnxruntime keeps every core
+            # busy-waiting, which slows the emulator down
+            opts = ort.SessionOptions()
+            opts.intra_op_num_threads = opts.inter_op_num_threads = 1
+            opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
+            self.session = ort.InferenceSession(str(path), opts, providers=["CPUExecutionProvider"])
+            meta = self.session.get_modelmeta().custom_metadata_map
+            self.classes = meta["classes"].split(",")
+            self.size = tuple(int(v) for v in meta["size"].split("x"))
+            self.step = int(meta["step"])
+        else:
+            import torch
+            import direction_model as dm
+            self.torch, self.dm = torch, dm
+            self.device = "cuda" if torch.cuda.is_available() else "cpu"
+            self.net = dm.load(path, self.device)
+            self.classes, self.size, self.step = dm.CLASSES, dm.SIZE, dm.STEP
+
+    def __call__(self, now, before):
+        if hasattr(self, "session"):
+            return self.session.run(None, {"now": now[None], "before": before[None]})[0][0]
+        x = [self.torch.from_numpy(a[None]).to(self.device) for a in (now, before)]
+        with self.torch.no_grad():
+            return self.net.probs(self.dm.to_input(*x))[0].float().cpu().numpy()
+
+    def prepare(self, img):
+        # RetroArch screenshots are bigger than BizHawk's 320x240: shrink them the same way first
+        if img.size != (320, 240):
+            img = img.resize((320, 240), Image.BILINEAR)
+        return np.array(img.convert("RGB").resize(self.size, Image.BILINEAR))
+
+
+def retroarch_frames(folder, model):
+    ra = RetroArch()
+    shots = Screenshots(ra, folder)
+    was_racing, karts, moved = None, None, 0.0
+    while True:
+        try:
+            players = [mk64.read_player(ra, i) for i in range(3)]
+        except OSError:
+            time.sleep(0.5)    # RetroArch not started yet, or loading
+            continue
+        # paused (in the game or in RetroArch): the race goes on, but no kart moves
+        now = time.monotonic()
+        where = [(p["x"], p["z"]) for p in players]
+        if where != karts:
+            karts, moved = where, now
+        racing = mk64.racing(players[0]) and now - moved < 0.2
+        if racing != was_racing:
+            shots.clear()
+            was_racing = racing
+        if not racing:
+            time.sleep(0.1)
+            continue
+        img = shots.poll()
+        if img is None:
+            time.sleep(0.005)
+            continue
+        yield time.monotonic(), model.prepare(img)
+
+
+def live_frames(folder, model):
     last = None
     while True:
         try:
             text = (folder / "latest.txt").read_text()
             frame, char, name = text.split()
             if text.endswith("\n") and frame != last:
-                img = dm.load_image(folder / name)
+                img = model.prepare(Image.open(folder / name))
                 last = frame
-                yield int(frame), int(char), img
+                yield int(frame) / 60, img
                 continue
         except (OSError, ValueError):
             pass
         time.sleep(0.002)
 
 
-def race_frames(folder):
-    tel = pd.read_csv(folder / "telemetry.csv", usecols=["frame", "image", "p0_char"]).dropna()
-    for frame, image, char in tel.itertuples(index=False):
+def race_frames(folder, model):
+    tel = pd.read_csv(folder / "telemetry.csv", usecols=["frame", "image"]).dropna()
+    for frame, image in tel.itertuples(index=False):
         start = time.time()
-        yield frame, int(char), dm.load_image(folder / image)
+        yield frame / 60, model.prepare(Image.open(folder / image))
         time.sleep(max(0.0, 4 / 60 - (time.time() - start)))
 
 
@@ -69,8 +139,52 @@ class Cues:
         return cue
 
 
-def play(voices, cue):
-    winsound.PlaySound(str(voices / f"{cue}.wav"), winsound.SND_FILENAME | winsound.SND_ASYNC)
+class Voice:
+    """Keeps one audio stream open: opening a new one for every cue takes ~0.3 s on Windows."""
+
+    def __init__(self, folder):
+        files = {f.stem: sf.read(f, dtype="float32", always_2d=True) for f in folder.glob("*.wav")}
+        if not files:
+            raise SystemExit(f"no voice files in {folder}: run python/make_voices.py")
+        rate = next(iter(files.values()))[1]
+        self.sounds = {cue: data for cue, (data, _) in files.items()}
+        self.current = None
+        self.stream = sd.OutputStream(samplerate=rate, channels=2, dtype="float32", latency="low",
+                                      callback=self._fill)
+        self.stream.start()
+
+    def _fill(self, out, frames, time_info, status):
+        out.fill(0)
+        cur = self.current
+        if cur is None:
+            return
+        data, pos = cur
+        chunk = data[pos:pos + frames]
+        out[:len(chunk)] = chunk
+        cur[1] = pos + frames
+        if cur[1] >= len(data) and self.current is cur:
+            self.current = None
+
+    def say(self, cue):
+        self.current = [self.sounds[cue], 0]    # cuts off the previous cue if it is still playing
+
+
+def predictions(frames, model):
+    """(time, screen) -> (time, class), smoothed over 0.15 s like at 15 screens per second."""
+    screens, recent = deque(), deque()
+    for t, img in frames:
+        if screens and not 0 < t - screens[-1][0] < 0.5:
+            screens.clear()
+            recent.clear()
+        screens.append((t, img))
+        while screens[0][0] < t - 0.5:
+            screens.popleft()
+        # second screen: the one closest to `step` frames earlier
+        before = min(screens, key=lambda s: abs(t - s[0] - model.step / 60))[1]
+        recent.append((t, model(img, before)))
+        while recent[0][0] < t - 0.15:
+            recent.popleft()
+        yield t, model.classes[int(np.mean([p for _, p in recent], 0).argmax())]
 
 
 def answer(folder, frame, cue, spoken):
@@ -85,37 +199,36 @@ def answer(folder, frame, cue, spoken):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--retroarch", type=Path)
     src.add_argument("--live", type=Path)
     src.add_argument("--race", type=Path)
-    ap.add_argument("--model", type=Path, default=ROOT / "models" / "direction.pt")
-    ap.add_argument("--voices", type=Path, default=ROOT / "data" / "voices")
+    ap.add_argument("--model", type=Path)
+    ap.add_argument("--lang", default="en")
     ap.add_argument("--sim", action="store_true")
     args = ap.parse_args()
 
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    model = dm.load(args.model, device)
+    if args.model is None:
+        onnx = ROOT / "models" / "direction.onnx"
+        args.model = onnx if onnx.exists() else onnx.with_suffix(".pt")
+    model = Model(args.model)
+    voice = None if args.sim else Voice(ROOT / "data" / "voices" / args.lang)
     cues = Cues()
-    screens = deque(maxlen=dm.STEP // 4 + 1)
-    probs = deque(maxlen=3)
-    last_frame = None
-    print("assistant ready")
+    print("assistant ready", flush=True)
 
-    for frame, char, img in live_frames(args.live) if args.live else race_frames(args.race):
-        if last_frame is not None and not 0 < frame - last_frame <= dm.STEP:
-            screens.clear()
-            probs.clear()
-        last_frame = frame
-        screens.append(torch.from_numpy(img[None]).to(device))
-        with torch.no_grad():
-            p = model.probs(dm.to_input(screens[-1], screens[0]))[0].cpu().numpy()
-        probs.append(p)
-        now = dm.CLASSES[int(np.mean(probs, 0).argmax())]
-        cue = cues.update(now, frame / 60)
+    if args.retroarch:
+        frames = retroarch_frames(args.retroarch, model)
+    elif args.live:
+        frames = live_frames(args.live, model)
+    else:
+        frames = race_frames(args.race, model)
+
+    for t, now in predictions(frames, model):
+        cue = cues.update(now, t)
         if args.sim:
-            answer(args.live, frame, now, cue)
+            answer(args.live, round(t * 60), now, cue)
         elif cue:
-            play(args.voices, cue)
-            print(f"frame {frame}: {cue}", flush=True)
+            voice.say(cue)
+            print(f"{t:8.2f}s  {cue}", flush=True)
 
 
 if __name__ == "__main__":

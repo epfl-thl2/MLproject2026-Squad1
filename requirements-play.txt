@@ -1,0 +1,7 @@
+# Only what playing with the assistant needs (start.py): no PyTorch
+numpy
+pandas
+pillow
+onnxruntime
+sounddevice
+soundfile

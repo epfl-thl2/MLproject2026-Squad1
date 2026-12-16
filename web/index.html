@@ -257,6 +257,8 @@ async function view() {
   }
   $("viewer").hidden = true;
   $("watch").disabled = false;
+  const state = await api("/api/state");
+  if (state.error) say(state.error);
 }
 
 document.querySelectorAll("[data-lang]").forEach((b) => b.onclick = () => pickLang(b.dataset.lang));

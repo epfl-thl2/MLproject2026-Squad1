@@ -319,10 +319,9 @@ class Demo:
 
     def __init__(self, args):
         self.args = args
-        self.status = LIVE / "demo.txt"
-        self.race = self.assistant = self.thread = None
-        self.images = {}
-        self.stopped = False
+        self.race = self.thread = self.problem = None
+        self.images, self.now = {}, (None, "-")
+        self.stopped = self.skipped = False
 
     def running(self):
         return self.thread is not None and self.thread.is_alive()
@@ -333,49 +332,61 @@ class Demo:
         races = sorted(DEMO.glob("*/meta.json"))
         if not races:
             return {"error": "There are no recorded races in the demo folder."}
-        needed = ("Model", "Voices", "Python packages", "Sound output")
-        missing = [c["name"] for c in check(self.args) if c["state"] == "missing" and c["name"] in needed]
-        if missing:
-            return {"error": "Missing: " + ", ".join(missing) + ". See the check list."}
-        self.stopped = False
+        self.stopped, self.problem, self.race = False, None, "Loading the assistant..."
         self.thread = threading.Thread(target=self.play, args=(races,), daemon=True)
         self.thread.start()
         return {"ok": True}
 
     def play(self, races):
-        LIVE.mkdir(parents=True, exist_ok=True)
-        for number, meta in enumerate(races, 1):
-            if self.stopped:
-                break
-            folder, race = meta.parent, json.loads(meta.read_text())
-            try:
-                self.status.unlink(missing_ok=True)
-            except PermissionError:
-                pass
-            with open(folder / "telemetry.csv", newline="") as f:
-                self.images = {row["frame"]: folder / row["image"] for row in csv.DictReader(f)}
-            language = {"en": "English", "sv": "Swedish"}[race["lang"]]
-            self.race = f"Race {number} of {len(races)}: {race['track']}, {race['character']}, {language} voice"
-            self.assistant = subprocess.Popen([project_python(), str(ROOT / "python" / "assist.py"), "--race", str(folder),
-                                               "--lang", race["lang"], "--model", str(self.args.model),
-                                               "--status", str(self.status)])
-            self.assistant.wait()
-        self.race = None
+        # the assistant runs in here, so the model and the voices load only once for all the races
+        voices = {}
+        try:
+            sys.path.insert(0, str(ROOT / "python"))
+            import assist
+            model = assist.Model(self.args.model)
+            voices = {lang: assist.Voice(ROOT / "data" / "voices" / lang) for lang in ("en", "sv")}
+            for number, meta in enumerate(races, 1):
+                if self.stopped:
+                    break
+                folder, race = meta.parent, json.loads(meta.read_text())
+                with open(folder / "telemetry.csv", newline="") as f:
+                    self.images = {row["frame"]: folder / row["image"] for row in csv.DictReader(f)}
+                language = {"en": "English", "sv": "Swedish"}[race["lang"]]
+                self.race = f"Race {number} of {len(races)}: {race['track']}, {race['character']}, {language} voice"
+                self.skipped = False
+                self.watch(assist, model, folder, voices[race["lang"]])
+        except (Exception, SystemExit) as e:
+            self.problem = f"The assistant could not play the races ({e}). See the check list."
+        finally:
+            for voice in voices.values():
+                voice.stream.close()
+            self.race, self.now = None, (None, "-")
+
+    def watch(self, assist, model, folder, voice):
+        cues, shown, shown_at = assist.Cues(), "-", 0.0
+        for t, now in assist.predictions(assist.race_frames(folder, model), model):
+            if self.skipped or self.stopped:
+                return
+            cue = cues.update(now, t)
+            if cue:
+                voice.say(cue)
+                shown, shown_at = cue, t
+            elif t - shown_at > 1:    # the page shows a cue for a second
+                shown = "-"
+            self.now = (str(round(t * 60)), shown)
 
     def frame(self):
+        frame, cue = self.now
         try:
-            frame, cue = self.status.read_text().split()
             return self.images[frame].read_bytes(), cue
-        except (OSError, ValueError, KeyError):
-            return b"", "-"
+        except (KeyError, OSError):
+            return b"", cue
 
     def skip(self):
-        if self.assistant is not None and self.assistant.poll() is None:
-            self.assistant.terminate()
+        self.skipped = True
 
     def stop(self):
         self.stopped = True
-        self.skip()
 
 
 class Page(BaseHTTPRequestHandler):
@@ -385,7 +396,10 @@ class Page(BaseHTTPRequestHandler):
         if self.path == "/":
             self.reply(PAGE.read_bytes(), "text/html; charset=utf-8")
         elif self.path == "/api/state":
-            self.json(dict(self.server.game.state(), demo=self.server.demo.running(), system=SYSTEM, folder=str(ROOT)))
+            state = dict(self.server.game.state(), demo=self.server.demo.running(), system=SYSTEM, folder=str(ROOT))
+            if self.server.demo.problem:
+                state["error"] = self.server.demo.problem
+            self.json(state)
         elif self.path == "/api/check":
             self.json({"checks": check(self.server.game.args)})
         elif self.path == "/api/demo/frame":
@@ -447,7 +461,10 @@ class Page(BaseHTTPRequestHandler):
         for name, value in (headers or {}).items():
             self.send_header(name, value)
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except ConnectionError:
+            pass    # the page was reloaded or closed before the answer came
 
     def log_message(self, *args):
         pass

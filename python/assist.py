@@ -118,7 +118,7 @@ class Cues:
     """Decides when to speak: only turns that last `hold` seconds, once per turn,
     with a reminder every `again` seconds while the turn is still needed."""
 
-    def __init__(self, hold=0.15, gap=1.0, again=2.0):
+    def __init__(self, hold=0.0, gap=1.0, again=2.0):
         self.hold, self.gap, self.again = hold, gap, again
         self.cue, self.since = "STRAIGHT", 0.0
         self.said, self.seen, self.when = "STRAIGHT", -99.0, -99.0
@@ -149,6 +149,7 @@ class Voice:
         rate = next(iter(files.values()))[1]
         self.sounds = {cue: data for cue, (data, _) in files.items()}
         self.current = None
+        self.waiting = deque(maxlen=1)    # only the newest cue waits
         try:
             self.stream = sd.OutputStream(samplerate=rate, channels=2, dtype="float32", latency="low",
                                           callback=self._fill)
@@ -158,6 +159,8 @@ class Voice:
 
     def _fill(self, out, frames, time_info, status):
         out.fill(0)
+        if self.current is None and self.waiting:
+            self.current = [self.sounds[self.waiting.popleft()], 0]
         cur = self.current
         if cur is None:
             return
@@ -165,11 +168,11 @@ class Voice:
         chunk = data[pos:pos + frames]
         out[:len(chunk)] = chunk
         cur[1] = pos + frames
-        if cur[1] >= len(data) and self.current is cur:
+        if cur[1] >= len(data):
             self.current = None
 
     def say(self, cue):
-        self.current = [self.sounds[cue], 0]    # cuts off the previous cue if it is still playing
+        self.waiting.append(cue)    # starts when the word being spoken is over: words are never cut off
 
 
 def predictions(frames, model):
@@ -190,17 +193,13 @@ def predictions(frames, model):
         yield t, model.classes[int(np.mean([p for _, p in recent], 0).argmax())]
 
 
-def write(path, text):
+def answer(folder, frame, cue, spoken):
     for _ in range(100):
         try:
-            path.write_text(text)
+            (folder / "cue.txt").write_text(f"{frame} {cue} {spoken or '-'}\n")
             return
-        except PermissionError:    # Windows: someone is reading it right now
+        except PermissionError:
             time.sleep(0.001)
-
-
-def answer(folder, frame, cue, spoken):
-    write(folder / "cue.txt", f"{frame} {cue} {spoken or '-'}\n")
 
 
 def main():
@@ -212,7 +211,6 @@ def main():
     ap.add_argument("--model", type=Path)
     ap.add_argument("--lang", default="en")
     ap.add_argument("--sim", action="store_true")
-    ap.add_argument("--status", type=Path, help="keep 'frame cue' in this file, for the start page's race viewer")
     args = ap.parse_args()
 
     if args.model is None:
@@ -230,7 +228,6 @@ def main():
     else:
         frames = race_frames(args.race, model)
 
-    shown, shown_at = "-", 0.0
     for t, now in predictions(frames, model):
         cue = cues.update(now, t)
         if args.sim:
@@ -238,12 +235,6 @@ def main():
         elif cue:
             voice.say(cue)
             print(f"{t:8.2f}s  {cue}", flush=True)
-        if args.status:
-            if cue:
-                shown, shown_at = cue, t
-            elif t - shown_at > 1:
-                shown = "-"
-            write(args.status, f"{round(t * 60)} {shown}\n")
 
 
 if __name__ == "__main__":

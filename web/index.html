@@ -88,12 +88,16 @@ const INSTALL = {
     ["RetroArch, the emulator (Terminal)", "brew install --cask retroarch", "Needs Homebrew, from brew.sh."],
     ["The Nintendo 64 core", null, CORE],
     ["Python packages (Terminal, in the project folder)",
-     "python3 -m venv .venv\n.venv/bin/pip install -r requirements-play.txt"],
+     "python3 -m venv .venv\n.venv/bin/pip install -r requirements-play.txt",
+     "Needs Python 3.10 or newer (python3 --version). If it is older: brew install python"],
   ],
   Linux: [
-    ["RetroArch, the emulator (terminal)", "flatpak install flathub org.libretro.RetroArch"],
+    ["System packages (terminal)", "sudo apt install -y flatpak python3-venv libportaudio2",
+     "On Debian and Ubuntu. On Fedora: sudo dnf install flatpak portaudio. On Arch: sudo pacman -S flatpak portaudio."],
+    ["RetroArch, the emulator (terminal)",
+     "flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo\n" +
+     "flatpak install --user -y flathub org.libretro.RetroArch"],
     ["The Nintendo 64 core", null, CORE],
-    ["Sound library", "sudo apt install libportaudio2", "On Debian and Ubuntu. Other systems call it portaudio."],
     ["Python packages (terminal, in the project folder)",
      "python3 -m venv .venv\n.venv/bin/pip install -r requirements-play.txt"],
   ],
@@ -102,6 +106,7 @@ const NAMES = {Windows: "Windows", Darwin: "Mac", Linux: "Linux"};
 const LABEL = {ok: "OK", warn: "Check", missing: "Missing"};
 
 let here = null;
+let folder = "";
 let lang = localStorage.getItem("lang");
 let running = false;
 const $ = (id) => document.getElementById(id);
@@ -141,7 +146,23 @@ function showSystem(system) {
     }
     if (note) step.append(Object.assign(document.createElement("p"), {className: "note", textContent: note}));
     return step;
-  }));
+  }), romStep(system));
+}
+
+function romStep(system) {
+  const step = document.createElement("div");
+  step.className = "step";
+  step.append(Object.assign(document.createElement("b"), {textContent: "The game: your own Mario Kart 64 (USA) file"}),
+    Object.assign(document.createElement("p"), {textContent:
+      "Put the .z64 file in the project folder, next to start.py. Any file name works. It is not included, " +
+      "because the game may not be shared."}));
+  if (system === here) {
+    step.append(Object.assign(document.createElement("pre"), {textContent: folder}));
+    const open = Object.assign(document.createElement("button"), {textContent: "Open the folder"});
+    open.onclick = () => api("/api/open-folder", {});
+    step.append(open);
+  }
+  return step;
 }
 
 async function runChecks() {
@@ -204,6 +225,7 @@ document.addEventListener("keydown", (e) => {
   if (lang) pickLang(lang);
   const state = await api("/api/state");
   here = state.system;
+  folder = state.folder;
   showSystem(here);
   running = state.running;
   if (running) { say("The game is running."); poll(); }

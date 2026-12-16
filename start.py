@@ -142,8 +142,10 @@ def locate(args):
 def check(args):
     retroarch, core, rom = locate(args)
     voices = all((ROOT / "data/voices" / lang / f"{cue}.wav").is_file() for lang in ("en", "sv") for cue in CUES)
-    packages = subprocess.run([project_python(), "-c", "import numpy, PIL, onnxruntime, sounddevice, soundfile"],
-                              capture_output=True).returncode == 0
+    imports = subprocess.run([project_python(), "-c", "import numpy, PIL, onnxruntime, sounddevice, soundfile"],
+                             capture_output=True, text=True)
+    packages = imports.returncode == 0
+    why = (imports.stderr.strip().splitlines() or [""])[-1]
 
     def item(name, state, text):
         return {"name": name, "state": state, "text": text}
@@ -166,7 +168,7 @@ def check(args):
         item("Voices", "ok", "English and Swedish") if voices else
         item("Voices", "missing", "Make them with: python python/make_voices.py (needs internet once)"),
         item("Python packages", "ok", project_python()) if packages else
-        item("Python packages", "missing", "Install them with the command above."),
+        item("Python packages", "missing", f"Install them with the command above. ({why})"),
     ]
     return items
 
@@ -189,6 +191,13 @@ def launch(args, lang):
     assistant = subprocess.Popen([project_python(), str(ROOT / "python" / "assist.py"), "--retroarch", str(shots),
                                   "--lang", lang, "--model", str(args.model)])
     return game, assistant
+
+
+def open_folder(folder):
+    if SYSTEM == "Windows":
+        os.startfile(folder)
+    else:
+        subprocess.Popen(["open" if SYSTEM == "Darwin" else "xdg-open", str(folder)])
 
 
 def speak_prompt():
@@ -249,7 +258,7 @@ class Page(BaseHTTPRequestHandler):
             threading.Thread(target=speak_prompt, daemon=True).start()
             self.reply(PAGE.read_bytes(), "text/html; charset=utf-8")
         elif self.path == "/api/state":
-            self.json(dict(self.server.game.state(), system=SYSTEM))
+            self.json(dict(self.server.game.state(), system=SYSTEM, folder=str(ROOT)))
         elif self.path == "/api/check":
             self.json({"checks": check(self.server.game.args)})
         else:
@@ -267,6 +276,9 @@ class Page(BaseHTTPRequestHandler):
             self.json({"settings": write_settings()[2]})
         elif self.path == "/api/start":
             self.json(game.start(body.get("lang")))
+        elif self.path == "/api/open-folder":
+            open_folder(ROOT)
+            self.json({"ok": True})
         elif self.path == "/api/quit":
             if game.running():
                 return self.json({"error": "Close the game first."})
@@ -328,7 +340,7 @@ def main():
     args = ap.parse_args()
 
     # the assistant's packages live in .venv: run this script with that Python too
-    if Path(project_python()).resolve() != Path(sys.executable).resolve():
+    if project_python() != sys.executable and Path(sys.prefix).resolve() != (ROOT / ".venv").resolve():
         sys.exit(subprocess.call([project_python(), __file__] + sys.argv[1:]))
 
     if not args.lang:

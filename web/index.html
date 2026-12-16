@@ -28,6 +28,9 @@
   .warn { color: #a05a00; font-weight: bold; }
   .missing { color: #b00020; font-weight: bold; }
   #message { font-size: 20px; min-height: 1.5em; margin-top: 12px; }
+  #screen { display: block; width: 640px; max-width: 100%; height: auto; aspect-ratio: 4 / 3; background: #000;
+            image-rendering: pixelated; }
+  #cue { font-size: 40px; font-weight: bold; min-height: 1.3em; margin: 8px 0; }
   table { border-collapse: collapse; font-size: 15px; margin-top: 8px; }
   td { padding: 2px 12px 2px 0; font-family: ui-monospace, monospace; }
 </style>
@@ -35,7 +38,7 @@
 <body>
 <h1>MK64 Blind-Assist</h1>
 <p class="lead">Mario Kart 64 with spoken steering cues. Press <kbd>1</kbd> for English or <kbd>2</kbd> for
-  Swedish to start the game right away.</p>
+  Swedish to start the game right away. No game file? <a href="#h-watch">Watch recorded races</a> instead.</p>
 
 <h2 id="h-lang">1. Voice language</h2>
 <div class="row" role="group" aria-labelledby="h-lang">
@@ -70,7 +73,20 @@
 
 <h2>6. Play</h2>
 <button id="start">Start game</button>
+<p class="note">If Windows or macOS asks whether RetroArch may use the network, allow it: the assistant talks to
+  RetroArch through it, only on this computer.</p>
 <p id="message" role="status" aria-live="polite"></p>
+
+<h2 id="h-watch">7. Watch recorded races</h2>
+<p class="note">No game file needed. Races we recorded earlier, on different tracks and with different characters.
+  The assistant runs on this computer and speaks the cues it would give a player, in English or Swedish.</p>
+<button id="watch">Watch recorded races</button>
+<div id="viewer" hidden>
+  <p id="race"></p>
+  <img id="screen" alt="The recorded race">
+  <p id="cue" aria-hidden="true"></p>
+  <div class="row"><button id="next">Next race</button><button id="stop">Stop</button></div>
+</div>
 
 <p style="margin-top: 40px"><button id="quit">Close this page's helper</button></p>
 
@@ -82,10 +98,12 @@ const INSTALL = {
     ["RetroArch, the emulator (PowerShell)", "winget install Libretro.RetroArch"],
     ["The Nintendo 64 core", null, CORE],
     ["Python packages (PowerShell, in the project folder)",
-     "py -m venv .venv\n.venv\\Scripts\\pip install -r requirements-play.txt"],
+     "py -m venv .venv\n.venv\\Scripts\\pip install -r requirements-play.txt",
+     "If the check below then says \"DLL load failed\": winget install Microsoft.VCRedist.2015+.x64"],
   ],
   Darwin: [
-    ["RetroArch, the emulator (Terminal)", "brew install --cask retroarch", "Needs Homebrew, from brew.sh."],
+    ["RetroArch, the emulator (Terminal)", "brew install --cask retroarch-metal",
+     "Needs Homebrew, from brew.sh. This is the official RetroArch for Apple Silicon and Intel Macs."],
     ["The Nintendo 64 core", null, CORE],
     ["Python packages (Terminal, in the project folder)",
      "python3 -m venv .venv\n.venv/bin/pip install -r requirements-play.txt",
@@ -210,7 +228,41 @@ async function poll() {
   else if ($("message").textContent.startsWith("Game started")) say("The game is closed.");
 }
 
+const ARROWS = {HARD_LEFT: "⇐ sharp left", LEFT: "← left", RIGHT: "right →", HARD_RIGHT: "sharp right ⇒"};
+
+async function watch() {
+  if (running) return say("Close the game first.");
+  say("Starting the recorded races…");
+  const result = await api("/api/demo", {});
+  if (result.error) return say(result.error);
+  say("");
+  view();
+}
+
+async function view() {
+  $("viewer").hidden = false;
+  $("viewer").scrollIntoView({behavior: "smooth"});
+  $("watch").disabled = true;
+  while (true) {
+    const reply = await fetch("/api/demo/frame");
+    if (!reply.ok) break;
+    const image = await reply.blob();
+    if (image.size) {
+      URL.revokeObjectURL($("screen").src);
+      $("screen").src = URL.createObjectURL(image);
+    }
+    $("race").textContent = reply.headers.get("X-Race");
+    $("cue").textContent = ARROWS[reply.headers.get("X-Cue")] || "";
+    await new Promise((done) => setTimeout(done, 40));
+  }
+  $("viewer").hidden = true;
+  $("watch").disabled = false;
+}
+
 document.querySelectorAll("[data-lang]").forEach((b) => b.onclick = () => pickLang(b.dataset.lang));
+$("watch").onclick = watch;
+$("next").onclick = () => api("/api/demo/next", {});
+$("stop").onclick = () => api("/api/demo/stop", {});
 document.querySelectorAll("[data-system]").forEach((b) => b.onclick = () => showSystem(b.dataset.system));
 $("recheck").onclick = runChecks;
 $("settings").onclick = applySettings;
@@ -233,6 +285,7 @@ document.addEventListener("keydown", (e) => {
   showSystem(here);
   running = state.running;
   if (running) { say("The game is running."); poll(); }
+  if (state.demo) view();
   runChecks();
 })();
 </script>

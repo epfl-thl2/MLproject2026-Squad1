@@ -3,19 +3,24 @@
   python start.py              opens the start page in the browser (language, install help, checks, start)
   python start.py --lang sv    starts right away in Swedish, no page
 
+Without the game file, the page can still play the recorded races in demo/ with the assistant.
+
 The page is served by this script on this computer only (127.0.0.1). Close RetroArch to stop the game
 and the assistant. RetroArch and its Mupen64Plus-Next core are looked for in tools/retroarch and in the
 usual install places; --retroarch and --core point to them directly.
 """
 import argparse
+import csv
 import hashlib
 import json
 import os
 import platform
 import shutil
+import socket
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -23,6 +28,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 LIVE = ROOT / "data" / "live"
 PAGE = ROOT / "web" / "index.html"
+DEMO = ROOT / "demo"
 SYSTEM = platform.system()
 CORE = {"Windows": "mupen64plus_next_libretro.dll", "Darwin": "mupen64plus_next_libretro.dylib"}.get(
     SYSTEM, "mupen64plus_next_libretro.so")
@@ -50,6 +56,10 @@ SETTINGS = {
     "input_hold_fast_forward": "nul",
     "input_hold_slowmotion": "nul",
 }
+# RetroArch's WASAPI driver cannot open some headsets (7.1 USB ones): the game then has no sound and
+# runs twice as fast. XAudio2 lets Windows convert the sound for any device
+if SYSTEM == "Windows":
+    SETTINGS["audio_driver"] = "xaudio"
 # keyboard like in BizHawk: arrows = stick, A = A, S = B, D = Z, Q / W = L / R, Enter = Start.
 # The core reads the N64 A from RetroPad B, B from Y and Z from L2. Gamepads use the _btn / _axis
 # settings, which stay as they are
@@ -123,7 +133,7 @@ def sha1(path):
 
 
 def find_rom():
-    roms = sorted(ROOT.glob("*.z64"))
+    roms = sorted(p for p in ROOT.iterdir() if p.suffix.lower() == ".z64")
     return next((r for r in roms if sha1(r) == ROM_SHA1), roms[0] if roms else None)
 
 
@@ -143,7 +153,7 @@ def locate(args):
 def check(args):
     retroarch, core, rom = locate(args)
     voices = all((ROOT / "data/voices" / lang / f"{cue}.wav").is_file() for lang in ("en", "sv") for cue in CUES)
-    imports = subprocess.run([project_python(), "-c", "import numpy, PIL, onnxruntime, sounddevice, soundfile"],
+    imports = subprocess.run([project_python(), "-c", "import numpy, pandas, PIL, onnxruntime, sounddevice, soundfile"],
                              capture_output=True, text=True)
     packages = imports.returncode == 0
     why = (imports.stderr.strip().splitlines() or [""])[-1]
@@ -193,13 +203,49 @@ def write_settings():
     return config, shots, dict(settings, **CORE_SETTINGS)
 
 
-def launch(args, lang):
-    retroarch, core, rom = locate(args)
-    config, shots, _ = write_settings()
-    game = subprocess.Popen(retroarch + ["-L", str(core), str(rom), "--appendconfig", str(config)])
-    assistant = subprocess.Popen([project_python(), str(ROOT / "python" / "assist.py"), "--retroarch", str(shots),
-                                  "--lang", lang, "--model", str(args.model)])
-    return game, assistant
+def tell_retroarch(command, answer=True):
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.settimeout(0.5)
+        try:
+            s.sendto(command.encode(), ("127.0.0.1", int(SETTINGS["network_cmd_port"])))
+            return s.recv(4096).decode().strip() if answer else ""
+        except OSError:
+            return ""
+
+
+def game_frames():
+    # the game's own frame counter; the core keeps memory as little-endian 32-bit words
+    reply = tell_retroarch("READ_CORE_MEMORY 800DC54C 4").split()
+    if len(reply) != 6 or reply[2] == "-1":
+        return None
+    return int("".join(reversed(reply[2:])), 16)
+
+
+def stuck(game, wait=20):
+    """Waits until the game runs. True if it stays still for `wait` seconds: now and then
+    RetroArch opens with a black screen and never starts the game."""
+    last, changed = None, time.monotonic()
+    while game.poll() is None:
+        frames = game_frames()
+        if frames is not None and frames > 60:
+            return False
+        if frames != last or "PAUSED" in tell_retroarch("GET_STATUS"):
+            last, changed = frames, time.monotonic()
+        elif time.monotonic() - changed > wait:
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def close(game):
+    for _ in range(2):    # quit_press_twice: RetroArch wants QUIT twice
+        tell_retroarch("QUIT", answer=False)
+        time.sleep(0.5)
+    try:
+        game.wait(5)
+    except subprocess.TimeoutExpired:
+        game.kill()
+        game.wait()
 
 
 def open_folder(folder):
@@ -209,27 +255,14 @@ def open_folder(folder):
         subprocess.Popen(["open" if SYSTEM == "Darwin" else "xdg-open", str(folder)])
 
 
-def speak_prompt():
-    try:
-        import numpy as np
-        import sounddevice as sd
-        import soundfile as sf
-        parts = [sf.read(ROOT / "data/voices" / lang / "PROMPT.wav", dtype="float32") for lang in ("en", "sv")]
-        rate = parts[0][1]
-        pause = np.zeros((rate // 3, parts[0][0].shape[1]), dtype="float32")
-        sd.play(np.concatenate([parts[0][0], pause, parts[1][0]]), rate)
-    except Exception as e:
-        print(f"(no spoken prompt: {e})")
-
-
 class Game:
     def __init__(self, args):
         self.args = args
-        self.game = self.assistant = None
+        self.game = self.assistant = self.thread = self.problem = None
         self.lock = threading.Lock()
 
     def running(self):
-        return self.game is not None and self.game.poll() is None
+        return self.thread is not None and self.thread.is_alive()
 
     def start(self, lang):
         with self.lock:
@@ -240,17 +273,38 @@ class Game:
             missing = [c["name"] for c in check(self.args) if c["state"] == "missing"]
             if missing:
                 return {"error": "Missing: " + ", ".join(missing) + ". See the check list."}
-            self.game, self.assistant = launch(self.args, lang)
-            threading.Thread(target=self.watch, args=(self.game, self.assistant), daemon=True).start()
+            if tell_retroarch("GET_STATUS"):
+                return {"error": "Another RetroArch is already open. Close it first."}
+            retroarch, core, rom = locate(self.args)
+            config, shots, _ = write_settings()
+            command = retroarch + ["-L", str(core), str(rom), "--appendconfig", str(config)]
+            self.game = subprocess.Popen(command)
+            self.assistant = subprocess.Popen([project_python(), str(ROOT / "python" / "assist.py"), "--retroarch",
+                                               str(shots), "--lang", lang, "--model", str(self.args.model)])
+            self.problem = None
+            self.thread = threading.Thread(target=self.watch, args=(command,), daemon=True)
+            self.thread.start()
             return {"ok": True}
 
-    def watch(self, game, assistant):
-        game.wait()
-        assistant.terminate()
+    def watch(self, command):
+        for attempt in range(3):
+            if not stuck(self.game):
+                break
+            close(self.game)
+            if attempt == 2:
+                self.problem = ("RetroArch stayed on a black screen three times. Press Start game to try again, "
+                                "or restart the computer if it keeps happening.")
+                break
+            print("RetroArch opened with a black screen, starting it again")
+            self.game = subprocess.Popen(command)
+        self.game.wait()
+        self.assistant.terminate()
 
     def state(self):
         state = {"running": self.running()}
-        if state["running"] and self.assistant.poll() is not None:
+        if self.problem:
+            state["error"] = self.problem
+        elif state["running"] and self.assistant.poll() is not None:
             state["error"] = f"The voice assistant stopped (code {self.assistant.returncode}). See the terminal window."
         return state
 
@@ -259,17 +313,87 @@ class Game:
             self.assistant.terminate()
 
 
+class Demo:
+    """Plays the recorded races in demo/ with the assistant, one after the other. No game file needed:
+    the page shows the screenshots and the assistant speaks the cues, like during a real race."""
+
+    def __init__(self, args):
+        self.args = args
+        self.status = LIVE / "demo.txt"
+        self.race = self.assistant = self.thread = None
+        self.images = {}
+        self.stopped = False
+
+    def running(self):
+        return self.thread is not None and self.thread.is_alive()
+
+    def start(self):
+        if self.running():
+            return {"error": "The recorded races are already playing."}
+        races = sorted(DEMO.glob("*/meta.json"))
+        if not races:
+            return {"error": "There are no recorded races in the demo folder."}
+        needed = ("Model", "Voices", "Python packages", "Sound output")
+        missing = [c["name"] for c in check(self.args) if c["state"] == "missing" and c["name"] in needed]
+        if missing:
+            return {"error": "Missing: " + ", ".join(missing) + ". See the check list."}
+        self.stopped = False
+        self.thread = threading.Thread(target=self.play, args=(races,), daemon=True)
+        self.thread.start()
+        return {"ok": True}
+
+    def play(self, races):
+        LIVE.mkdir(parents=True, exist_ok=True)
+        for number, meta in enumerate(races, 1):
+            if self.stopped:
+                break
+            folder, race = meta.parent, json.loads(meta.read_text())
+            try:
+                self.status.unlink(missing_ok=True)
+            except PermissionError:
+                pass
+            with open(folder / "telemetry.csv", newline="") as f:
+                self.images = {row["frame"]: folder / row["image"] for row in csv.DictReader(f)}
+            language = {"en": "English", "sv": "Swedish"}[race["lang"]]
+            self.race = f"Race {number} of {len(races)}: {race['track']}, {race['character']}, {language} voice"
+            self.assistant = subprocess.Popen([project_python(), str(ROOT / "python" / "assist.py"), "--race", str(folder),
+                                               "--lang", race["lang"], "--model", str(self.args.model),
+                                               "--status", str(self.status)])
+            self.assistant.wait()
+        self.race = None
+
+    def frame(self):
+        try:
+            frame, cue = self.status.read_text().split()
+            return self.images[frame].read_bytes(), cue
+        except (OSError, ValueError, KeyError):
+            return b"", "-"
+
+    def skip(self):
+        if self.assistant is not None and self.assistant.poll() is None:
+            self.assistant.terminate()
+
+    def stop(self):
+        self.stopped = True
+        self.skip()
+
+
 class Page(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local():
             return
         if self.path == "/":
-            threading.Thread(target=speak_prompt, daemon=True).start()
             self.reply(PAGE.read_bytes(), "text/html; charset=utf-8")
         elif self.path == "/api/state":
-            self.json(dict(self.server.game.state(), system=SYSTEM, folder=str(ROOT)))
+            self.json(dict(self.server.game.state(), demo=self.server.demo.running(), system=SYSTEM, folder=str(ROOT)))
         elif self.path == "/api/check":
             self.json({"checks": check(self.server.game.args)})
+        elif self.path == "/api/demo/frame":
+            demo = self.server.demo
+            if not demo.running():
+                return self.send_error(404)
+            image, cue = demo.frame()
+            self.reply(image, "image/jpeg", {"X-Race": demo.race or "", "X-Cue": cue})
         else:
             self.send_error(404)
 
@@ -280,17 +404,26 @@ class Page(BaseHTTPRequestHandler):
         if self.headers.get("X-MK64") != "1":
             return self.send_error(403)
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
-        game = self.server.game
+        game, demo = self.server.game, self.server.demo
         if self.path == "/api/settings":
             self.json({"settings": write_settings()[2]})
         elif self.path == "/api/start":
-            self.json(game.start(body.get("lang")))
+            self.json({"error": "Stop the recorded races first."} if demo.running() else game.start(body.get("lang")))
+        elif self.path == "/api/demo":
+            self.json({"error": "Close the game first."} if game.running() else demo.start())
+        elif self.path == "/api/demo/next":
+            demo.skip()
+            self.json({"ok": True})
+        elif self.path == "/api/demo/stop":
+            demo.stop()
+            self.json({"ok": True})
         elif self.path == "/api/open-folder":
             open_folder(ROOT)
             self.json({"ok": True})
         elif self.path == "/api/quit":
             if game.running():
                 return self.json({"error": "Close the game first."})
+            demo.stop()
             self.json({"ok": True})
             threading.Thread(target=self.server.shutdown).start()
         else:
@@ -306,11 +439,13 @@ class Page(BaseHTTPRequestHandler):
     def json(self, data):
         self.reply(json.dumps(data).encode(), "application/json")
 
-    def reply(self, body, kind):
+    def reply(self, body, kind, headers=None):
         self.send_response(200)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
 
@@ -326,7 +461,7 @@ def serve(args):
         print(f"Already running? Opening {url}")
         webbrowser.open(url)
         return
-    server.game = Game(args)
+    server.game, server.demo = Game(args), Demo(args)
     print(f"Start page: {url}  (Ctrl+C here to stop)")
     webbrowser.open(url)
     try:
@@ -335,6 +470,7 @@ def serve(args):
         pass
     finally:
         server.game.stop()
+        server.demo.stop()
         server.server_close()
 
 
@@ -360,13 +496,19 @@ def main():
     missing = [f"{c['name']}: {c['text']}" for c in check(args) if c["state"] == "missing"]
     if missing:
         sys.exit("\n".join(missing))
-    game, assistant = launch(args, args.lang)
+    game = Game(args)
+    started = game.start(args.lang)
+    if "error" in started:
+        sys.exit(started["error"])
     try:
-        game.wait()
+        while game.running():
+            time.sleep(0.5)
     except KeyboardInterrupt:
         pass
     finally:
-        assistant.terminate()
+        game.stop()
+    if game.problem:
+        sys.exit(game.problem)
 
 
 if __name__ == "__main__":

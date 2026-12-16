@@ -190,13 +190,17 @@ def predictions(frames, model):
         yield t, model.classes[int(np.mean([p for _, p in recent], 0).argmax())]
 
 
-def answer(folder, frame, cue, spoken):
+def write(path, text):
     for _ in range(100):
         try:
-            (folder / "cue.txt").write_text(f"{frame} {cue} {spoken or '-'}\n")
+            path.write_text(text)
             return
-        except PermissionError:
+        except PermissionError:    # Windows: someone is reading it right now
             time.sleep(0.001)
+
+
+def answer(folder, frame, cue, spoken):
+    write(folder / "cue.txt", f"{frame} {cue} {spoken or '-'}\n")
 
 
 def main():
@@ -208,6 +212,7 @@ def main():
     ap.add_argument("--model", type=Path)
     ap.add_argument("--lang", default="en")
     ap.add_argument("--sim", action="store_true")
+    ap.add_argument("--status", type=Path, help="keep 'frame cue' in this file, for the start page's race viewer")
     args = ap.parse_args()
 
     if args.model is None:
@@ -225,6 +230,7 @@ def main():
     else:
         frames = race_frames(args.race, model)
 
+    shown, shown_at = "-", 0.0
     for t, now in predictions(frames, model):
         cue = cues.update(now, t)
         if args.sim:
@@ -232,6 +238,12 @@ def main():
         elif cue:
             voice.say(cue)
             print(f"{t:8.2f}s  {cue}", flush=True)
+        if args.status:
+            if cue:
+                shown, shown_at = cue, t
+            elif t - shown_at > 1:
+                shown = "-"
+            write(args.status, f"{round(t * 60)} {shown}\n")
 
 
 if __name__ == "__main__":

@@ -3,8 +3,7 @@
   python make_voices.py              English and Swedish
   python make_voices.py --lang sv    only Swedish
 
-Left cues are a bit louder in the left ear, right cues in the right. PROMPT is the language question
-start.py asks.
+Left cues are a bit louder in the left ear, right cues in the right.
 """
 import argparse
 import asyncio
@@ -18,10 +17,9 @@ import soundfile as sf
 
 ROOT = Path(__file__).resolve().parents[1]
 LANGUAGES = {
-    "en": ("en-US-JennyNeural", {"HARD_LEFT": "hard left", "LEFT": "left", "RIGHT": "right",
-                                 "HARD_RIGHT": "hard right", "PROMPT": "Press 1 for English."}),
+    "en": ("en-US-JennyNeural", {"HARD_LEFT": "hard left", "LEFT": "left", "RIGHT": "right", "HARD_RIGHT": "hard right"}),
     "sv": ("sv-SE-SofieNeural", {"HARD_LEFT": "skarp vänster", "LEFT": "vänster", "RIGHT": "höger",
-                                 "HARD_RIGHT": "skarp höger", "PROMPT": "Tryck 2 för svenska."}),
+                                 "HARD_RIGHT": "skarp höger"}),
 }
 PAN = {"HARD_LEFT": (1, 0.35), "LEFT": (1, 0.5), "RIGHT": (0.5, 1), "HARD_RIGHT": (0.35, 1)}
 

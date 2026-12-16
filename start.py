@@ -27,6 +27,7 @@ SYSTEM = platform.system()
 CORE = {"Windows": "mupen64plus_next_libretro.dll", "Darwin": "mupen64plus_next_libretro.dylib"}.get(
     SYSTEM, "mupen64plus_next_libretro.so")
 FLATPAK = ["flatpak", "run", "org.libretro.RetroArch"]
+WSL = "microsoft" in platform.release().lower()    # Linux running inside Windows
 ROM_SHA1 = "579C48E211AE952530FFC8738709F078D5DD215E"
 CUES = ("HARD_LEFT", "LEFT", "RIGHT", "HARD_RIGHT")
 
@@ -146,6 +147,10 @@ def check(args):
                              capture_output=True, text=True)
     packages = imports.returncode == 0
     why = (imports.stderr.strip().splitlines() or [""])[-1]
+    if packages:
+        speaker = subprocess.run([project_python(), "-c", "import sounddevice; sounddevice.query_devices(kind='output')"],
+                                 capture_output=True, text=True)
+        no_sound = (speaker.stderr.strip().splitlines() or [""])[-1] if speaker.returncode else ""
 
     def item(name, state, text):
         return {"name": name, "state": state, "text": text}
@@ -170,6 +175,10 @@ def check(args):
         item("Python packages", "ok", project_python()) if packages else
         item("Python packages", "missing", f"Install them with the command above. ({why})"),
     ]
+    if packages:
+        hint = " Run the WSL sound step above." if WSL else ""
+        items.append(item("Sound output", "missing", f"No speakers or headphones found.{hint} ({no_sound})") if no_sound
+                     else item("Sound output", "ok", "found"))
     return items
 
 
@@ -341,7 +350,10 @@ def main():
 
     # the assistant's packages live in .venv: run this script with that Python too
     if project_python() != sys.executable and Path(sys.prefix).resolve() != (ROOT / ".venv").resolve():
-        sys.exit(subprocess.call([project_python(), __file__] + sys.argv[1:]))
+        try:
+            sys.exit(subprocess.call([project_python(), __file__] + sys.argv[1:]))
+        except KeyboardInterrupt:
+            sys.exit(0)
 
     if not args.lang:
         return serve(args)
@@ -351,6 +363,8 @@ def main():
     game, assistant = launch(args, args.lang)
     try:
         game.wait()
+    except KeyboardInterrupt:
+        pass
     finally:
         assistant.terminate()
 

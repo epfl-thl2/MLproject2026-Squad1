@@ -100,6 +100,10 @@ const INSTALL = {
     ["The Nintendo 64 core", null, CORE],
     ["Python packages (terminal, in the project folder)",
      "python3 -m venv .venv\n.venv/bin/pip install -r requirements-play.txt"],
+    ["Sound, only for Ubuntu running inside Windows (WSL)",
+     "sudo apt install -y libasound2-plugins\nprintf 'pcm.!default { type pulse }\\nctl.!default { type pulse }\\n' > ~/.asoundrc",
+     "Sends the sound to the Windows speakers. Skip this on a normal Linux PC. Note: inside Windows, RetroArch " +
+     "from Flatpak cannot use the graphics card, so the game runs slowly there. Use Windows itself or a real Linux PC to play."],
   ],
 };
 const NAMES = {Windows: "Windows", Darwin: "Mac", Linux: "Linux"};

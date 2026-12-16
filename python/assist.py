@@ -149,8 +149,11 @@ class Voice:
         rate = next(iter(files.values()))[1]
         self.sounds = {cue: data for cue, (data, _) in files.items()}
         self.current = None
-        self.stream = sd.OutputStream(samplerate=rate, channels=2, dtype="float32", latency="low",
-                                      callback=self._fill)
+        try:
+            self.stream = sd.OutputStream(samplerate=rate, channels=2, dtype="float32", latency="low",
+                                          callback=self._fill)
+        except sd.PortAudioError as e:
+            raise SystemExit(f"no speakers or headphones found ({e})")
         self.stream.start()
 
     def _fill(self, out, frames, time_info, status):
@@ -232,4 +235,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass

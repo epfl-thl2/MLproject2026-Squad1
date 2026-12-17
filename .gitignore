@@ -13,4 +13,10 @@ data/retroarch_races/
 data/models/
 models/*
 !models/direction.onnx
+!models/direction.pt
+!models/direction_test_runs.pt
+!models/*.txt
+!models/ablations/
+models/ablations/*
+!models/ablations/*.txt
 __pycache__/

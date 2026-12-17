@@ -137,17 +137,21 @@ def main():
     ap.add_argument("--batch", type=int, default=256)
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--angle-weight", type=float, default=0.5, help="weight of the steering angle side task")
+    ap.add_argument("--single", action="store_true", help="ablation: the current screen twice, no earlier screen")
+    ap.add_argument("--scratch", action="store_true", help="ablation: no ImageNet weights")
     args = ap.parse_args()
     out = args.out or ROOT / "models" / ("direction.pt" if args.test == "none" else f"direction_test_{args.test}.pt")
     device = "cuda" if torch.cuda.is_available() else "cpu"
     config = json.loads((args.dataset / "config.json").read_text())
 
     df, images = load_data(args.dataset)
+    if args.single:
+        df["prev"] = df["pos"]
     test = held_out(df, args.test)
     train_rows, test_rows = np.flatnonzero(~test), np.flatnonzero(test)
     print(f"{len(train_rows)} training images, {len(test_rows)} held out, on {device}")
 
-    model = dm.DirectionNet(args.arch, pretrained=True).to(device).to(memory_format=torch.channels_last)
+    model = dm.DirectionNet(args.arch, pretrained=not args.scratch).to(device).to(memory_format=torch.channels_last)
     counts = np.bincount(df["y"].to_numpy()[train_rows], minlength=len(dm.CLASSES))
     weight = torch.tensor(counts.sum() / counts, dtype=torch.float32) ** 0.5
     ce = nn.CrossEntropyLoss(weight=(weight / weight.mean()).to(device), label_smoothing=0.05)

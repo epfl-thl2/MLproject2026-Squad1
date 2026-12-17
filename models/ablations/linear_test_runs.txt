@@ -1,0 +1,46 @@
+held-out images: 51249
+accuracy 51.3%   (always STRAIGHT: 34.6%)
+balanced accuracy 48.9%
+at most one class off 81.2%
+wrong side (left for a right turn or the reverse) 11.49%
+accuracy on clean frames 54.8%, on flagged frames 37.9%
+
+predicted   HARD_LEFT  LEFT  STRAIGHT  RIGHT  HARD_RIGHT
+true                                                    
+HARD_LEFT        2731  1036       720    530         765
+LEFT             1954  6404      2744   1140         694
+STRAIGHT         1320  2710     10423   2099        1190
+RIGHT             604   921      2578   4855        1252
+HARD_RIGHT        701   533       502    943        1900
+
+                    accuracy  size
+track                             
+banshee_boardwalk      37.8%  2172
+bowsers_castle         36.2%  2925
+choco_mountain         44.7%   636
+dk_jungle_parkway      42.9%  5977
+frappe_snowland        29.9%  1082
+kalimari_desert        67.9%  2126
+koopa_troopa_beach     53.5%  3187
+luigi_raceway          70.6%  3906
+moo_moo_farm           58.7%  2216
+rainbow_road           60.0%  2686
+royal_raceway          53.2%  3522
+sherbet_land           33.0%  2711
+toads_turnpike         67.0%  7963
+wario_stadium          47.7%  5367
+yoshi_valley           37.2%  4773
+
+        accuracy   size
+driver                 
+ai         56.4%  31300
+bot        43.3%  19949
+
+         accuracy   size
+p0_char                 
+1           63.8%   5988
+3           38.5%   7458
+4           64.4%   3274
+5           49.8%   7067
+6           47.0%  12724
+7           54.4%  14738

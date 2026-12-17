@@ -7,6 +7,7 @@ from PIL import Image
 
 
 def compress(race_dir, quality):
+    """Returns how many frames were converted, and the size in MB before and after."""
     frames = race_dir / "frames"
     before = after = 0
     n = 0

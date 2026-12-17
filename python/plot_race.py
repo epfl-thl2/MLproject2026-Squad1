@@ -25,6 +25,7 @@ QUALITY_COLORS = {"clean": "#c8dcf0", "off_line": "#9467bd", "off_road": "#8c564
 
 
 def plot_race(race_dir, out_png, horizon=1.5, every_s=2):
+    """Map of one race: CPU laps, racing line(s), our path coloured by quality, and a cue arrow every 2 s."""
     df = pd.read_csv(race_dir / "telemetry.csv", low_memory=False)
     df = df.dropna(subset=["p0_x", "p0_z"]).reset_index(drop=True)
     line = rl.build_line(df)
@@ -59,6 +60,7 @@ def plot_race(race_dir, out_png, horizon=1.5, every_s=2):
 
 
 def contact_sheet(index_csv, out_png, n=30, cols=6, seed=0):
+    """Grid of n dataset screenshots with their label, angle and quality written under each."""
     df = pd.read_csv(index_csv)
     df = df[df["image"].map(lambda p: Path(p).exists())]
     # some frames of every quality flag, the rest random

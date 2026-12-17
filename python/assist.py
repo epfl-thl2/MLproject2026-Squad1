@@ -48,6 +48,7 @@ class Model:
             self.classes, self.size, self.step = dm.CLASSES, dm.SIZE, dm.STEP
 
     def __call__(self, now, before):
+        """Probabilities of the 5 cues for two prepared screens."""
         if hasattr(self, "session"):
             return self.session.run(None, {"now": now[None], "before": before[None]})[0][0]
         x = [self.torch.from_numpy(a[None]).to(self.device) for a in (now, before)]
@@ -62,6 +63,7 @@ class Model:
 
 
 def retroarch_frames(folder, model):
+    """(time, screen) pairs from RetroArch, only while a race is on and not paused."""
     ra = RetroArch()
     shots = Screenshots(ra, folder)
     was_racing, karts, moved = None, None, 0.0
@@ -91,11 +93,13 @@ def retroarch_frames(folder, model):
 
 
 def live_frames(folder, model):
+    """(time, screen) pairs from BizHawk: lua/assist.lua writes latest.txt after each screenshot."""
     last = None
     while True:
         try:
             text = (folder / "latest.txt").read_text()
             frame, char, name = text.split()
+            # no newline yet = the file is still being written
             if text.endswith("\n") and frame != last:
                 img = model.prepare(Image.open(folder / name))
                 last = frame
@@ -107,6 +111,7 @@ def live_frames(folder, model):
 
 
 def race_frames(folder, model):
+    """(time, screen) pairs from a recorded race, at the speed it was played."""
     tel = pd.read_csv(folder / "telemetry.csv", usecols=["frame", "image"]).dropna()
     for frame, image in tel.itertuples(index=False):
         start = time.time()
@@ -124,6 +129,7 @@ class Cues:
         self.said, self.seen, self.when = "STRAIGHT", -99.0, -99.0
 
     def update(self, cue, t):
+        """Feed the model's cue at time t (seconds); returns the cue to speak, or None."""
         if cue != self.cue:
             if SIDE[self.cue] * SIDE[self.said] > 0:
                 self.seen = t
@@ -158,6 +164,7 @@ class Voice:
         self.stream.start()
 
     def _fill(self, out, frames, time_info, status):
+        # called by the sound card for each small block of audio: silence, or the next part of the word
         out.fill(0)
         if self.current is None and self.waiting:
             self.current = [self.sounds[self.waiting.popleft()], 0]
@@ -179,6 +186,7 @@ def predictions(frames, model):
     """(time, screen) -> (time, class), smoothed over 0.15 s like at 15 screens per second."""
     screens, recent = deque(), deque()
     for t, img in frames:
+        # a gap (pause, new race) starts over, so screens of different moments are never mixed
         if screens and not 0 < t - screens[-1][0] < 0.5:
             screens.clear()
             recent.clear()
@@ -194,6 +202,7 @@ def predictions(frames, model):
 
 
 def answer(folder, frame, cue, spoken):
+    """--sim: write the answer for bot.lua (retried while bot.lua has the file open)."""
     for _ in range(100):
         try:
             (folder / "cue.txt").write_text(f"{frame} {cue} {spoken or '-'}\n")

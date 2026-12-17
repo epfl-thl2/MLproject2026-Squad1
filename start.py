@@ -93,6 +93,7 @@ CORE_SETTINGS = {"mupen64plus-43screensize": "320x240"}
 
 
 def find_retroarch():
+    """The command that starts RetroArch on this computer, as a list, or None."""
     home = Path.home()
     if SYSTEM == "Windows":
         places = [ROOT / "tools/retroarch/retroarch.exe", Path("C:/RetroArch-Win64/retroarch.exe"),
@@ -115,6 +116,7 @@ def find_retroarch():
 
 
 def find_core(retroarch):
+    """The Mupen64Plus-Next core file, in the usual places of each system, or None."""
     home = Path.home()
     places = [ROOT / "tools/retroarch/cores"]
     if retroarch != FLATPAK:
@@ -133,11 +135,13 @@ def sha1(path):
 
 
 def find_rom():
+    """The .z64 next to start.py, preferring the exact USA version."""
     roms = sorted(p for p in ROOT.iterdir() if p.suffix.lower() == ".z64")
     return next((r for r in roms if sha1(r) == ROM_SHA1), roms[0] if roms else None)
 
 
 def project_python():
+    """The Python of the project's .venv if there is one, else this one."""
     for p in (ROOT / ".venv/Scripts/python.exe", ROOT / ".venv/bin/python"):
         if p.is_file():
             return str(p)
@@ -151,6 +155,7 @@ def locate(args):
 
 
 def check(args):
+    """The check list on the page: one item per thing the game needs, ok / warn / missing."""
     retroarch, core, rom = locate(args)
     voices = all((ROOT / "data/voices" / lang / f"{cue}.wav").is_file() for lang in ("en", "sv") for cue in CUES)
     imports = subprocess.run([project_python(), "-c", "import numpy, pandas, PIL, onnxruntime, sounddevice, soundfile"],
@@ -193,6 +198,7 @@ def check(args):
 
 
 def write_settings():
+    """Write our RetroArch settings into data/live/ (they go on top of the player's own config)."""
     shots = LIVE / "shots"
     shots.mkdir(parents=True, exist_ok=True)
     core_options = LIVE / "retroarch-core-options.cfg"
@@ -204,6 +210,7 @@ def write_settings():
 
 
 def tell_retroarch(command, answer=True):
+    """Send a network command; returns the answer, or "" if RetroArch is not there."""
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         s.settimeout(0.5)
         try:
@@ -256,6 +263,8 @@ def open_folder(folder):
 
 
 class Game:
+    """RetroArch and the voice assistant, started together and stopped together."""
+
     def __init__(self, args):
         self.args = args
         self.game = self.assistant = self.thread = self.problem = None
@@ -287,6 +296,7 @@ class Game:
             return {"ok": True}
 
     def watch(self, command):
+        # restarts RetroArch if it opens on a black screen, and stops the assistant when the game closes
         for attempt in range(3):
             if not stuck(self.game):
                 break
@@ -376,6 +386,7 @@ class Demo:
             self.now = (str(round(t * 60)), shown)
 
     def frame(self):
+        """The screenshot being played now (JPEG bytes) and the cue to show under it."""
         frame, cue = self.now
         try:
             return self.images[frame].read_bytes(), cue
@@ -390,6 +401,8 @@ class Demo:
 
 
 class Page(BaseHTTPRequestHandler):
+    """The start page (web/index.html) and the small API its buttons call."""
+
     def do_GET(self):
         if not self.local():
             return
@@ -444,6 +457,7 @@ class Page(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def local(self):
+        """Only answer requests addressed to this computer (blocks DNS-rebinding tricks)."""
         port = self.server.server_port
         if self.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}"):
             return True
@@ -471,6 +485,7 @@ class Page(BaseHTTPRequestHandler):
 
 
 def serve(args):
+    """Run the start page until Ctrl+C or the page's close button."""
     url = f"http://127.0.0.1:{args.port}/"
     try:
         server = ThreadingHTTPServer(("127.0.0.1", args.port), Page)

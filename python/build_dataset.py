@@ -23,6 +23,7 @@ HORIZONS_S = [0.5, 1.0, 1.5, 2.0, 2.5, 3.0]
 
 
 def heading(df, k):
+    """Direction our kart is actually moving (from its positions k rows apart), and when it moves."""
     x = df["p0_x"].to_numpy(float)
     z = df["p0_z"].to_numpy(float)
     n = len(x)
@@ -32,7 +33,7 @@ def heading(df, k):
     dz[k:n - k] = z[2 * k:] - z[:n - 2 * k]
     dist = np.hypot(dx, dz)
     ref = np.nanmedian(dist[dist > 0]) if np.any(dist > 0) else 1.0
-    moving = np.nan_to_num(dist) > 0.15 * ref
+    moving = np.nan_to_num(dist) > 0.15 * ref  # standing still gives a meaningless direction
 
     theta = np.arctan2(dz, dx)
     out = np.full(n, np.nan)
@@ -56,6 +57,7 @@ def delta(theta, start, length):
 
 
 def classify(deg, straight, hard):
+    """Angle in degrees -> one of the 5 cues (empty where the angle is unknown)."""
     lab = np.full(deg.shape, "", dtype=object)
     lab[deg <= -hard] = "HARD_LEFT"
     lab[(deg > -hard) & (deg <= -straight)] = "LEFT"
@@ -67,15 +69,18 @@ def classify(deg, straight, hard):
 
 
 def stick_column(df):
+    """Name of the left/right stick column (bot and human recordings name it differently)."""
     cols = [c for c in df.columns if c.startswith("in_") and "X_Axis" in c]
     return cols[0] if cols else None
 
 
 def is_cpu_col(c):
+    """True for the columns of CPU karts p1..p7."""
     return c[:1] == "p" and c[1:2] in "1234567" and c[2:3] == "_"
 
 
 def load_race(race_dir, args):
+    """Read one race folder and add the labels and quality flag to every row."""
     csv = race_dir / "telemetry.csv"
     if not csv.exists():
         return None
@@ -151,6 +156,8 @@ def main():
         return
     df = pd.concat(frames, ignore_index=True)
 
+    # check which way is "right" for the trajectory angles: they should go
+    # the same way as the stick when the bot steers
     sign = args.sign
     if sign is None:
         col = stick_column(df)
@@ -174,6 +181,7 @@ def main():
     main_col = {"line": "cue_angle", "bend": bend_col, "trajectory": traj_col}[args.labels]
     df["label"] = classify(df[main_col].to_numpy(float), args.straight, args.hard)
 
+    # only rows with a screenshot go into the dataset (one every 4th frame)
     has_img = df["image"].fillna("").astype(str).str.len() > 0
     keep = has_img & (df["label"] != "")
     if line_mode:
@@ -201,6 +209,7 @@ def main():
              if c in df.columns]
     cols += [c for c in df.columns if c.startswith("in_")]
     args.out.mkdir(parents=True, exist_ok=True)
+    # only the image goes into the model; the other columns are for splitting and analysis
     out[cols].to_csv(args.out / "index.csv", index=False)
     (args.out / "config.json").write_text(json.dumps({
         "labels": args.labels, "horizon_s": args.horizon, "window_s": args.window,

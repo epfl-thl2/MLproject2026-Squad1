@@ -1,13 +1,14 @@
 """Mario Kart 64 (USA) memory map, the Python twin of lua/mk64.lua."""
 import struct
 
-COURSE_ADDR = 0x800DC5A0
-PLAYER_BASE = 0x800F6990
+COURSE_ADDR = 0x800DC5A0  # which track is loaded (0-18)
+PLAYER_BASE = 0x800F6990  # first of 8 player structs; p0 is us, p1..p7 the CPU karts
 PLAYER_SIZE = 0xDD8
-PLAYER_READ = 0x258
+PLAYER_READ = 0x258       # enough bytes to reach the last field we use (character at 0x254)
 
 
 def parse_player(b):
+    """The fields we use from one player struct (the N64 is big-endian)."""
     u16 = lambda o: struct.unpack_from(">H", b, o)[0]
     s16 = lambda o: struct.unpack_from(">h", b, o)[0]
     f32 = lambda o: struct.unpack_from(">f", b, o)[0]
@@ -21,6 +22,7 @@ def parse_player(b):
 
 
 def read_player(memory, i):
+    """Player i from anything with read(addr, n), e.g. retroarch.RetroArch."""
     return parse_player(memory.read(PLAYER_BASE + i * PLAYER_SIZE, PLAYER_READ))
 
 
@@ -29,5 +31,6 @@ def read_course(memory):
 
 
 def racing(p):
+    """True while this kart is in a race and driven by the player."""
     # 0x2000 = intro and countdown, 0x1000 = the game drives the kart (title-screen demo, after the finish)
     return p["type"] & 0xF000 == 0xC000 and p["lap"] < 3

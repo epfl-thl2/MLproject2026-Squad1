@@ -42,6 +42,7 @@ def main():
     x = torch.cat([features(x) for x, _, _ in batches(images, df, sample, 1024, device)])
     mean, std = x.mean(0), x.std(0) + 1e-3
 
+    # a single linear layer, no augmentation and no mirror averaging
     model = nn.Linear(x.shape[1], len(dm.CLASSES)).to(device)
     counts = np.bincount(df["y"].to_numpy()[train_rows], minlength=len(dm.CLASSES))
     weight = torch.tensor(counts.sum() / counts, dtype=torch.float32) ** 0.5

@@ -18,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class Probs(nn.Module):
+    """Wraps the model so the exported graph does the whole job: raw screens in, probabilities out."""
+
     def __init__(self, model):
         super().__init__()
         self.model = model
@@ -46,6 +48,7 @@ def main():
     onnx.save(onnx_model, out)
     out.with_name(out.name + ".data").unlink(missing_ok=True)  # weights are inside the .onnx now
 
+    # check: the ONNX file must give the same answer as PyTorch on random screens
     rng = np.random.default_rng(0)
     now, before = (rng.integers(0, 256, (1, h, w, 3), dtype=np.uint8) for _ in range(2))
     with torch.no_grad():

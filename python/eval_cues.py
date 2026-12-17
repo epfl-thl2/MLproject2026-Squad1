@@ -33,10 +33,11 @@ def turning(x, z, k=12):
 
 @torch.no_grad()
 def cue_probs(model, folder, images, device):
+    """Model probabilities for every screenshot of a race, averaged over the last 3 screens like live."""
     with ThreadPool(8) as pool:
         imgs = np.stack(pool.map(lambda p: dm.load_image(folder / p), images))
     x = torch.from_numpy(imgs).to(device)
-    back = dm.STEP // 4
+    back = dm.STEP // 4  # screenshots are 4 frames apart, so 2 screens back = 8 frames
     prev = np.r_[np.zeros(back, int), np.arange(len(x) - back)]
     out = []
     for s in range(0, len(x), 256):
@@ -59,6 +60,7 @@ def segments(t, side):
 
 
 def score_race(model, folder, quality, device, stats):
+    """Play one race through the model and the speaking rule, and add its counts to stats."""
     tel = pd.read_csv(folder / "telemetry.csv", usecols=["frame", "image", "p0_x", "p0_z"])
     rate = turning(tel["p0_x"].to_numpy(float), tel["p0_z"].to_numpy(float))
     shot = tel["image"].notna().to_numpy()
@@ -72,16 +74,21 @@ def score_race(model, folder, quality, device, stats):
         if c:
             said.append((when, np.sign(SIDE[c])))
 
+    # a real turn = the kart turns faster than 25 deg/s for at least 0.5 s, on clean frames
     side = np.where(clean & (np.abs(np.nan_to_num(rate)) > 25), np.sign(np.nan_to_num(rate)), 0)
     turns = segments(t, side)
     calm = clean & (np.abs(np.nan_to_num(rate, nan=99)) < 12)
     for a, b, s, k in turns:
         stats["turns"] += 1
+        # announced = a cue for that side from 3 s before the turn until it ends
         stats["caught"] += any(sd == s and a - 3 <= w <= b for w, sd in said)
+        # warning time is only measured for turns that come after a straight,
+        # otherwise the cue may belong to the turn before
         before = (t >= a - 1.5) & (t < a - 0.2)
         if before.any() and calm[before].all():
             first = [w for w, sd in said if sd == s and a - 3 <= w <= a + 0.5]
             stats["leads"].append(a - first[0] if first else np.nan)
+    # a cue is false if no turn to that side happens within the next 3 s
     for w, sd in said:
         stats["cues"] += 1
         coming = [s for a, b, s, _ in turns if b >= w and a <= w + 3]
@@ -103,7 +110,8 @@ def main():
     index = pd.read_csv(args.dataset / "index.csv", usecols=["race", "track", "driver", "frame", "quality", "p0_char"])
     index = index[held_out(index, test) & (index["driver"] == "ai")]
     races = sorted(index["race"].unique())
-    races = races[::max(1, len(races) // args.races)][:args.races]
+    races = races[::max(1, len(races) // args.races)][:args.races]  # spread over the list
+
     stats = {"turns": 0, "caught": 0, "leads": [], "cues": 0, "false": 0, "wrong": 0, "minutes": 0.0}
     for race in races:
         q = index[index["race"] == race].set_index("frame")["quality"]

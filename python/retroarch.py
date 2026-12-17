@@ -13,10 +13,12 @@ class RetroArch:
         self.sock.settimeout(timeout)
 
     def send(self, command):
+        """Send a command that has no answer."""
         self.sock.sendto(command.encode(), self.address)
 
     def ask(self, command):
-        self._drop_old_replies()
+        """Send a command and return RetroArch's answer."""
+        self._drop_old_replies()  # a late answer to an earlier question would be taken for this one
         self.send(command)
         return self.sock.recv(65536).decode().strip()
 
@@ -31,9 +33,11 @@ class RetroArch:
             self.sock.settimeout(self.timeout)
 
     def status(self):
+        """E.g. "PLAYING nintendo_64,Mario Kart 64 (USA),crc32=..." or "CONTENTLESS"."""
         return self.ask("GET_STATUS").removeprefix("GET_STATUS").strip()
 
     def read(self, addr, n):
+        """n bytes of game memory at an N64 address (0x80...), in the game's own byte order."""
         # the N64 core keeps memory as little-endian 32-bit words: read whole words and flip each one
         start = addr & ~3
         size = (addr + n + 3 & ~3) - start
@@ -45,6 +49,7 @@ class RetroArch:
         return words[addr - start:addr - start + n]
 
     def screenshot(self):
+        """Ask for a screenshot; RetroArch saves it into its screenshot folder a bit later."""
         self.send("SCREENSHOT")
 
 
@@ -59,11 +64,13 @@ class Screenshots:
         self.clear()
 
     def clear(self):
+        """Forget old screenshots (used when a race starts or stops)."""
         for f in self.folder.glob("*.png"):
             remove(f)
         self.asked, self.next, self.last = None, 0.0, None
 
     def poll(self):
+        """Ask for the next screenshot when it is time; return a new image, or None."""
         now = time.monotonic()
         waiting = self.asked is not None and now - self.asked < self.give_up
         if not waiting and now >= self.next:
@@ -95,6 +102,7 @@ class Screenshots:
 
 
 def remove(path):
+    """Delete a file if we can (Windows may still have it locked while RetroArch writes it)."""
     try:
         path.unlink(missing_ok=True)
     except PermissionError:

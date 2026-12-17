@@ -21,10 +21,11 @@ LANGUAGES = {
     "sv": ("sv-SE-SofieNeural", {"HARD_LEFT": "skarp vänster", "LEFT": "vänster", "RIGHT": "höger",
                                  "HARD_RIGHT": "skarp höger"}),
 }
-PAN = {"HARD_LEFT": (1, 0.35), "LEFT": (1, 0.5), "RIGHT": (0.5, 1), "HARD_RIGHT": (0.35, 1)}
+PAN = {"HARD_LEFT": (1, 0.35), "LEFT": (1, 0.5), "RIGHT": (0.5, 1), "HARD_RIGHT": (0.35, 1)}  # (left, right) volume
 
 
 def trim(a, rate):
+    """Cut the silence before and after the word, with very short fades so it doesn't click."""
     loud = np.flatnonzero(np.abs(a) > 0.03 * np.abs(a).max())
     a = a[max(loud[0] - rate // 100, 0): loud[-1] + rate // 20]
     fade = np.linspace(0, 1, rate // 200)
@@ -43,6 +44,7 @@ def write_wav(path, left, right, rate):
 
 
 async def make(lang, rate):
+    """Download, trim and pan the 4 cue words of one language."""
     voice, words = LANGUAGES[lang]
     out = ROOT / "data" / "voices" / lang
     out.mkdir(parents=True, exist_ok=True)

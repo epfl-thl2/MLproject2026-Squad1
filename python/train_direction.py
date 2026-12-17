@@ -22,7 +22,7 @@ import direction_model as dm
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / "data" / "cache"
 HOLDOUT_TRACKS = ["sherbet_land", "kalimari_desert", "yoshi_valley", "banshee_boardwalk"]
-HOLDOUT_CHARS = [0]
+HOLDOUT_CHARS = [0]  # Mario, the character with the fewest images
 
 
 def build_cache(df):
@@ -41,28 +41,39 @@ def build_cache(df):
 
 
 def load_data(dataset):
+    """The dataset rows used for training, and the cached screens they point to."""
     cols = ["race", "track", "driver", "idx", "image", "label", "cue_angle", "quality", "p0_char"]
     df = pd.read_csv(dataset / "index.csv", usecols=cols)
+    # screenshots are taken every 4 frames; keeping every 8th halves the data,
+    # and neighbouring screens look almost the same anyway
     df = df[df["idx"] % dm.STEP == 0].reset_index(drop=True)
     keys = CACHE / "keys.csv"
     if not keys.exists() or df.merge(pd.read_csv(keys), on=["race", "idx"]).shape[0] < len(df):
         build_cache(df)
+    # pos = where this screen is in the cache, prev = the screen 8 frames earlier
+    # (the same screen again at the start of a race)
     cached = pd.MultiIndex.from_frame(pd.read_csv(keys))
     pos = cached.get_indexer(pd.MultiIndex.from_arrays([df["race"], df["idx"]]))
     prev = cached.get_indexer(pd.MultiIndex.from_arrays([df["race"], df["idx"] - dm.STEP]))
     df["pos"], df["prev"] = pos, np.where(prev < 0, pos, prev)
     df["y"] = df["label"].map(dm.CLASSES.index)
-    df["angle"] = (df["cue_angle"] / 30).clip(-3, 3)
+    df["angle"] = (df["cue_angle"] / 30).clip(-3, 3)  # side task target, scaled to about -3..3
     return df, np.load(CACHE / "images.npy", mmap_mode="r")
 
 
 def held_out(df, test):
+    """True for the rows of the test set.
+
+    Whole cup runs are held out, never single frames: frames next to each other
+    look almost the same, so a frame split would overstate the accuracy."""
     if test == "tracks":
         return df["track"].isin(HOLDOUT_TRACKS) | df["p0_char"].isin(HOLDOUT_CHARS)
+    # race folder "<track>__<run>_r<n>" -> run name, e.g. "bot28642_mushroom_cc0_c2"
     run = df["race"].str.split("__").str[1].str.rsplit("_r", n=1).str[0]
     cups = {}
     for r in sorted(run.unique()):
         cups.setdefault(r.split("_")[1], []).append(r)
+    # every 5th run of each cup: "runs" starts at the 1st, "val" at the 3rd, so they never overlap
     start = {"runs": 0, "val": 2}.get(test)
     if start is None:
         return pd.Series(False, index=df.index)
@@ -70,12 +81,13 @@ def held_out(df, test):
 
 
 def batches(images, df, rows, size, device, shuffle=False):
+    """Yield (input, class, angle) batches for the given rows."""
     if shuffle:
         rows = np.random.permutation(rows)
     pos, prev = df["pos"].to_numpy(), df["prev"].to_numpy()
     y, angle = df["y"].to_numpy(), df["angle"].to_numpy(np.float32)
     for s in range(0, len(rows), size):
-        r = np.sort(rows[s:s + size])
+        r = np.sort(rows[s:s + size])  # sorted reads are faster from the file on disk
         now = torch.from_numpy(images[pos[r]]).to(device)
         before = torch.from_numpy(images[prev[r]]).to(device)
         yield dm.to_input(now, before), torch.from_numpy(y[r]).to(device), torch.from_numpy(angle[r]).to(device)
@@ -87,12 +99,14 @@ def augment(x, y, angle):
     x = torch.where(flip[:, None, None, None], x.flip(3), x)
     y = torch.where(flip, len(dm.CLASSES) - 1 - y, y)
     angle = torch.where(flip, -angle, angle)
+    # random brightness, 0.7 to 1.3 times
     x = x * torch.empty(len(x), 1, 1, 1, device=x.device).uniform_(0.7, 1.3)
     return x.clamp(0, 1), y, angle
 
 
 @torch.no_grad()
 def predict(model, images, df, rows, device):
+    """Class probabilities for the given rows (mirror-averaged)."""
     model.eval()
     out = []
     for x, _, _ in batches(images, df, rows, 512, device):
@@ -102,8 +116,10 @@ def predict(model, images, df, rows, device):
 
 
 def report(test, pred):
+    """Text report of the held-out results: overall, per class, per track, driver and character."""
     y = test["y"].to_numpy()
     names = np.array(dm.CLASSES)
+    # classes are ordered left to right with STRAIGHT (2) in the middle
     wrong_side = np.sign(y - 2) * np.sign(pred - 2) < 0
     clean = (test["quality"] == "clean").to_numpy()
     lines = [
@@ -152,6 +168,7 @@ def main():
     print(f"{len(train_rows)} training images, {len(test_rows)} held out, on {device}")
 
     model = dm.DirectionNet(args.arch, pretrained=not args.scratch).to(device).to(memory_format=torch.channels_last)
+    # STRAIGHT is far more common than HARD turns: weigh each class by 1/sqrt(its share)
     counts = np.bincount(df["y"].to_numpy()[train_rows], minlength=len(dm.CLASSES))
     weight = torch.tensor(counts.sum() / counts, dtype=torch.float32) ** 0.5
     ce = nn.CrossEntropyLoss(weight=(weight / weight.mean()).to(device), label_smoothing=0.05)
@@ -166,6 +183,7 @@ def main():
             x, y, angle = augment(x, y, angle)
             with torch.autocast(device, torch.bfloat16):
                 outputs = model(x)
+                # class loss + the steering angle as a side task (last output)
                 loss = ce(outputs[:, :len(dm.CLASSES)], y) + args.angle_weight * F.smooth_l1_loss(outputs[:, -1], angle)
             opt.zero_grad()
             loss.backward()
